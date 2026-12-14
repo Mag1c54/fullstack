@@ -1,126 +1,286 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Fullstack API (NestJS + PostgreSQL)
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+REST API for a small e-commerce domain (users, products, orders, audit logs) with JWT
+authentication, role-based access control, API versioning, pagination/filtering/sorting/search,
+transactional writes, structured logging, a unified error format and OpenAPI documentation.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Stack
 
-## Description
+- NestJS 12 (ESM), TypeScript
+- PostgreSQL 16 + TypeORM 1.x
+- `@nestjs/jwt`, `bcryptjs`, `class-validator`, `class-transformer`
+- `@nestjs/swagger` (OpenAPI 3), `helmet`, `@nestjs/throttler`
+- Vitest + Supertest for unit and e2e tests
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+## Getting started
 
 ```bash
-$ npm install
+cd backend
+npm install
+
+# Start PostgreSQL (and the optional dev container)
+docker compose up -d postgres
+
+# Load the environment
+cp .env.example .env   # DB_HOST is localhost for running outside Docker
+
+# Create the schema and seed test data
+npm run db:seed
+
+# Start the API in watch mode
+npm run start:dev
 ```
 
-## Compile and run the project
+The API listens on `http://localhost:3000` by default. When you run the whole stack with
+`docker compose up`, the app container has `DB_HOST=postgres` and the same `PORT` mapping.
+
+> `docker compose up` exposes PostgreSQL on host port `5432` and pgAdmin on `5050`.
+
+### Seeded accounts
+
+| Role    | Email                  | Password     |
+| ------- | ---------------------- | ------------ |
+| Admin   | `admin@example.com`    | `Admin123!`  |
+| Manager | `manager@example.com`  | `Manager123!`|
+| User    | `user@example.com`     | `User123!`   |
+| User    | `customer2@example.com`| `User123!`   |
+
+Seeding also creates 15 products across five categories and two demo orders for
+`user@example.com`. The seed is idempotent: running it again updates the same records.
+
+### Environment variables
+
+| Variable                  | Default           | Purpose                                      |
+| ------------------------- | ----------------- | -------------------------------------------- |
+| `PORT`                    | `3000`            | HTTP port                                    |
+| `DB_HOST`                 | `localhost`       | PostgreSQL host (`postgres` inside Compose)  |
+| `DB_PORT`                 | `5432`            | PostgreSQL port                              |
+| `DB_USERNAME`             | `postgres`        | Database user                                |
+| `DB_PASSWORD`             | `postgres`        | Database password                            |
+| `DB_DATABASE`             | `nestdb`          | Database name                                |
+| `DB_SYNCHRONIZE`          | `true` in dev     | Let TypeORM create/update the schema         |
+| `DB_LOGGING`              | `false`           | Log SQL queries                              |
+| `JWT_SECRET`              | — (required)      | JWT signing secret, at least 16 characters   |
+| `JWT_EXPIRES_IN_SECONDS`  | `3600`            | Access token lifetime                        |
+| `CORS_ORIGIN`             | `*`               | Comma-separated allowed origins              |
+| `API_DOCS_PATH`           | `api/docs`        | Swagger UI path                              |
+| `LOG_REQUESTS`            | `true`            | Structured access logs                       |
+| `THROTTLE_TTL_MS`         | `60000`           | Rate-limit window                            |
+| `THROTTLE_LIMIT`          | `100`             | Requests per window per IP                   |
+| `APP_NAME`                | `Fullstack API`   | Service name shown in `/`                    |
+
+`DB_SYNCHRONIZE=true` is convenient for development and tests. Use migrations and
+`DB_SYNCHRONIZE=false` in production.
+
+## Project structure
+
+```text
+src/
+  app.module.ts            root module (config, database, throttling, features, Observe)
+  bootstrap.ts             versioning, prefix, Swagger, CORS, Helmet, validation, filters
+  main.ts                  entry point
+  config/                  configuration, env validation, Swagger document builder
+  common/
+    decorators/            @Public, @Roles, @CurrentUser
+    dto/                   shared pagination/sorting DTOs
+    filters/               unified exception filter
+    guards/                JwtAuthGuard, RolesGuard
+    interfaces/            authenticated request/user types
+    middleware/            request id + access logging
+    security/              bcrypt password service
+    utils/                 pagination, transformers
+  auth/                    register/login/me, JWT strategy and module wiring
+  users/                   user CRUD, roles, profile, admin safeguards
+  products/                product CRUD (v1 + v2), filtering and search
+  orders/                  orders, order items, status transitions, stock transactions
+  audit/                   persisted audit log and admin read endpoint
+  database/seeds/          idempotent seed service and CLI runner
+test/                      e2e specs, test database bootstrap and helpers
+```
+
+## API
+
+Base URL: `http://localhost:3000`.
+
+### Versioning
+
+- `/api/v1/...` — stable v1 controllers.
+- `/api/v2/...` — v2 products; same data, different response shape.
+- `/` and `/health` are version-neutral.
+
+### System
+
+| Method | Path      | Auth | Description                          |
+| ------ | --------- | ---- | ------------------------------------ |
+| GET    | `/`       | —    | Service metadata and API versions    |
+| GET    | `/health` | —    | Liveness + database check            |
+
+### Authentication
+
+| Method | Path                   | Auth | Description                              |
+| ------ | ---------------------- | ---- | ---------------------------------------- |
+| POST   | `/api/v1/auth/register`| —    | Register a user and receive a JWT        |
+| POST   | `/api/v1/auth/login`   | —    | Sign in and receive a JWT                |
+| GET    | `/api/v1/auth/me`      | JWT  | Current user from the token              |
+
+Send the token as `Authorization: Bearer <accessToken>`.
+
+### Users
+
+| Method | Path               | Roles        | Description                             |
+| ------ | ------------------ | ------------ | --------------------------------------- |
+| GET    | `/api/v1/users`    | Admin        | Paginated/filterable user list          |
+| GET    | `/api/v1/users/me` | Any          | Current profile                         |
+| PATCH  | `/api/v1/users/me` | Any          | Update current profile                  |
+| GET    | `/api/v1/users/:id`| Admin        | User by id                              |
+| POST   | `/api/v1/users`    | Admin        | Create a user with a role               |
+| PATCH  | `/api/v1/users/:id`| Admin        | Update name/email/role/status/password   |
+| DELETE | `/api/v1/users/:id`| Admin        | Soft delete (deactivate) a user         |
+
+Admins cannot deactivate their own account, and the system must keep at least one active
+admin. Deactivated users cannot sign in and existing tokens stop working immediately.
+
+### Products
+
+| Method | Path                     | Roles           | Description                          |
+| ------ | ------------------------ | --------------- | ------------------------------------ |
+| GET    | `/api/v1/products`       | —               | List (v1 shape)                      |
+| GET    | `/api/v1/products/:id`   | —               | Product by id (v1 shape)             |
+| POST   | `/api/v1/products`       | Admin, Manager  | Create                               |
+| PATCH  | `/api/v1/products/:id`   | Admin, Manager  | Update                               |
+| DELETE | `/api/v1/products/:id`   | Admin, Manager  | Soft delete (deactivate)             |
+| GET    | `/api/v2/products`       | —               | List (v2 shape)                      |
+| GET    | `/api/v2/products/:id`   | —               | Product by id (v2 shape)             |
+| POST   | `/api/v2/products`       | Admin, Manager  | Create (v2 shape)                    |
+| PATCH  | `/api/v2/products/:id`   | Admin, Manager  | Update (v2 shape)                    |
+| DELETE | `/api/v2/products/:id`   | Admin, Manager  | Deactivate (v2 shape)                |
+
+v1 returns `{ data, meta }`; v2 returns `{ items, pagination }` and adds computed
+`inStock`, `priceFormatted` and `categoryLabel` fields. Existing v1 clients keep working.
+
+### Orders
+
+| Method | Path                        | Roles          | Description                                      |
+| ------ | --------------------------- | -------------- | ------------------------------------------------ |
+| GET    | `/api/v1/orders`            | Any            | Users see their own orders; admins/managers all |
+| GET    | `/api/v1/orders/:id`        | Any            | Order details (ownership enforced)               |
+| POST   | `/api/v1/orders`            | Any            | Create an order, atomically decrements stock     |
+| PATCH  | `/api/v1/orders/:id/status` | Admin, Manager | Guarded status transitions                       |
+| DELETE | `/api/v1/orders/:id`        | Any            | Cancel and restore stock (ownership enforced)    |
+
+Statuses: `pending → paid → shipped → delivered`; `pending`/`paid` can move to `cancelled`.
+Order creation, cancellation/stock restoration and status changes run in database
+transactions with conditional stock updates and pessimistic row locks.
+
+### Audit logs
+
+| Method | Path                    | Roles | Description                                |
+| ------ | ----------------------- | ----- | ------------------------------------------ |
+| GET    | `/api/v1/audit-logs`    | Admin | Paginated audit events with filters/search |
+
+Important events are persisted: registrations, logins (including failures), user changes,
+product changes, order creation/status/cancellation and seeding. Audit writes never break
+the business operation.
+
+## Collection query parameters
+
+All list endpoints support:
+
+- `page` (default `1`), `limit` (default `10`, max `100`)
+- `order` = `asc` | `desc`
+- `sortBy` — resource-specific allowlist
+- `search` — case-insensitive search where the resource supports it
+
+Resource filters:
+
+- Products: `category`, `minPrice`, `maxPrice`, `inStock`
+- Users: `role`, `isActive`
+- Orders: `status`, `userId` (admins/managers), `dateFrom`, `dateTo`
+- Audit logs: `action`, `entityType`, `actorId`, `dateFrom`, `dateTo`
+
+Example:
+
+```http
+GET /api/v1/products?page=2&limit=5&category=books&minPrice=20&maxPrice=100&sortBy=price&order=asc
+```
+
+Response metadata:
+
+```json
+{
+  "data": [],
+  "meta": {
+    "page": 2,
+    "limit": 5,
+    "total": 42,
+    "totalPages": 9,
+    "hasNextPage": true,
+    "hasPreviousPage": true
+  }
+}
+```
+
+## Unified error format
+
+Every error uses the same body and carries the request id:
+
+```json
+{
+  "statusCode": 400,
+  "error": "Validation Failed",
+  "message": ["email: email must be an email"],
+  "path": "/api/v1/auth/register",
+  "method": "POST",
+  "timestamp": "2026-01-01T10:00:00.000Z",
+  "requestId": "a4f3c2d1-..."
+}
+```
+
+`X-Request-Id` is accepted from the client or generated; it is echoed in the response and
+included in access logs, error logs and audit entries. Database constraint errors are
+translated to `409 Conflict`; unexpected errors return a generic `500` message while the
+stack is logged server-side.
+
+## Security
+
+- Input validation with `whitelist` + `forbidNonWhitelisted` (unknown fields are rejected).
+- Passwords hashed with bcrypt (cost 10), never returned by the API.
+- JWT bearer authentication; users are reloaded per request so deactivation/role changes
+  apply immediately.
+- Role and ownership checks on restricted resources.
+- Helmet security headers and `x-powered-by` disabled.
+- Configurable CORS allowlist.
+- Rate limiting (global plus a stricter login/register limit).
+- Environment validation at boot; production refuses the example JWT secret.
+
+## Documentation
+
+- Swagger UI: `http://localhost:3000/api/docs`
+- OpenAPI JSON: `http://localhost:3000/api/docs-json`
+
+Both v1 and v2 routes appear in the document, with bearer authentication configured.
+
+## Tests
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm test          # unit tests (helpers, password hashing, system controller)
+npm run test:e2e  # e2e suite against PostgreSQL
+npm run test:cov  # coverage
 ```
 
-## Run tests
+E2E tests use a dedicated `nestdb_test` database (created automatically by global setup,
+schema built once), truncate its tables before each spec file and run sequentially. They
+must not be pointed at the development database. Defaults can be overridden with `DB_HOST`, `DB_PORT`,
+`DB_USERNAME`, `DB_PASSWORD` and `DB_DATABASE`; keep `DB_DATABASE` ending in `_test`.
 
-```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Covered flows include registration/login, invalid tokens, role enforcement, user admin
+safeguards, product CRUD in v1/v2, filtering/search/sorting/pagination, order ownership,
+transactional stock rollback, cancellation, status transitions, audit events, CORS, error
+format and generated Swagger docs.
 
 ## Observability
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-This project is already instrumented. To connect it, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It writes the app key and secret into `.env` and makes every `nest start` script (`start`, `start:dev`, `start:debug`) load it. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand: create an application and an API key at [observe.nestjs.com](https://observe.nestjs.com), and set the pair as `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment the app runs in.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+The app is instrumented with [NestJS Observe](https://observe.nestjs.com). It sends no
+telemetry until credentials exist. Run `npx @nestjs/observe link` in `backend/` to write
+`OBSERVE_APP_KEY` / `OBSERVE_APP_SECRET` into `.env`, or set them in the environment for
+deployment. Database spans are disabled in tests to keep output quiet.
