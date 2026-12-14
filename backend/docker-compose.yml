@@ -12,6 +12,9 @@ services:
       - /app/node_modules
     env_file:
       - .env
+    environment:
+      # Inside the Compose network the database hostname is the service name.
+      DB_HOST: postgres
     depends_on:
       - postgres
 
