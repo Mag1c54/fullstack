@@ -1,10 +1,30 @@
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { configureApp } from './bootstrap.js';
 
-async function bootstrap() {
+async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
   });
-  await app.listen(process.env.PORT ?? 3000);
+
+  const configService = app.get(ConfigService);
+  await configureApp(app, configService);
+
+  const port = configService.getOrThrow<number>('app.port');
+  await app.listen(port);
+
+  const logger = new Logger('Bootstrap');
+  logger.log(
+    JSON.stringify({
+      event: 'app.started',
+      port,
+      docs: `http://localhost:${port}/${configService.getOrThrow<string>('app.apiDocsPath')}`,
+      apiV1: `http://localhost:${port}/api/v1`,
+      apiV2: `http://localhost:${port}/api/v2`,
+    }),
+  );
 }
+
 await bootstrap();
