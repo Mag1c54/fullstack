@@ -1,29 +1,76 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { App } from 'supertest/types.js';
-import { AppModule } from './../src/app.module.js';
+import { createTestApp, closeTestApp } from './utils/test-app.js';
 
-describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+describe('System endpoints (e2e)', () => {
+  let app: INestApplication;
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
+  beforeAll(async () => {
+    app = await createTestApp();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  afterAll(async () => {
+    await closeTestApp(app);
   });
 
-  afterEach(async () => {
-    await app.close();
+  it('GET / returns API metadata', async () => {
+    const response = await request(app.getHttpServer()).get('/').expect(200);
+
+    expect(response.body).toMatchObject({
+      name: 'Fullstack API',
+      documentation: '/api/docs',
+      versions: ['v1', 'v2'],
+    });
+  });
+
+  it('GET /health reports database health', async () => {
+    const response = await request(app.getHttpServer()).get('/health').expect(200);
+
+    expect(response.body).toMatchObject({ status: 'ok', database: 'up' });
+    expect(response.headers['x-powered-by']).toBeUndefined();
+  });
+
+  it('returns a unified 404 error with a request id', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/does-not-exist')
+      .set('x-request-id', 'test-request-id')
+      .expect(404);
+
+    expect(response.body).toMatchObject({
+      statusCode: 404,
+      error: 'Not Found',
+      path: '/api/v1/does-not-exist',
+      method: 'GET',
+      requestId: 'test-request-id',
+    });
+    expect(response.body.timestamp).toEqual(expect.any(String));
+    expect(response.headers['x-request-id']).toBe('test-request-id');
+  });
+
+  it('exposes CORS headers for browser clients', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/health')
+      .set('Origin', 'http://example.com')
+      .expect(200);
+
+    expect(response.headers['access-control-allow-origin']).toBe('http://example.com');
+  });
+
+  it('serves generated Swagger documentation for both API versions', async () => {
+    const response = await request(app.getHttpServer()).get('/api/docs-json').expect(200);
+
+    expect(response.body.openapi).toMatch(/^3\./);
+    expect(Object.keys(response.body.paths)).toEqual(
+      expect.arrayContaining([
+        '/api/v1/auth/login',
+        '/api/v1/products',
+        '/api/v2/products',
+        '/api/v1/orders',
+      ]),
+    );
+    expect(response.body.components.securitySchemes.bearer).toMatchObject({
+      type: 'http',
+      scheme: 'bearer',
+    });
   });
 });

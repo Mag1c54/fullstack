@@ -1,0 +1,14 @@
+process.env.NODE_ENV = 'test';
+process.env.DB_HOST ??= 'localhost';
+process.env.DB_PORT ??= '5432';
+process.env.DB_USERNAME ??= 'postgres';
+process.env.DB_PASSWORD ??= 'postgres';
+process.env.DB_DATABASE ??= 'nestdb_test';
+process.env.DB_SYNCHRONIZE ??= 'false';
+process.env.DB_LOGGING ??= 'false';
+process.env.JWT_SECRET ??= 'test-jwt-secret-with-at-least-32-characters';
+process.env.JWT_EXPIRES_IN_SECONDS ??= '3600';
+process.env.THROTTLE_TTL_MS ??= '60000';
+process.env.THROTTLE_LIMIT ??= '10000';
+process.env.LOG_REQUESTS ??= 'false';
+process.env.CORS_ORIGIN ??= '*';
