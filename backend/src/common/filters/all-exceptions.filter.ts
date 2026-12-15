@@ -35,8 +35,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const request = context.getRequest<RequestWithContext>();
     const response = context.getResponse<Response>();
 
-    const { status, error, message } = this.describe(exception);
-    const body: ErrorBody = {
+    const { status, error, message, details } = this.describe(exception);
+    const body: ErrorBody & Record<string, unknown> = {
       statusCode: status,
       error,
       message,
@@ -45,6 +45,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       timestamp: new Date().toISOString(),
       requestId: request.requestId ?? 'unknown',
     };
+    if (details) {
+      Object.assign(body, details);
+    }
 
     const logPayload = JSON.stringify({
       event: 'http.error',
@@ -69,6 +72,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     status: number;
     error: string;
     message: string | string[];
+    details?: Record<string, unknown>;
   } {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
@@ -79,10 +83,24 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
 
       const body = payload as Record<string, unknown>;
+      const reserved = new Set([
+        'statusCode',
+        'error',
+        'message',
+        'path',
+        'method',
+        'timestamp',
+        'requestId',
+      ]);
+      const details = Object.fromEntries(
+        Object.entries(body).filter(([key]) => !reserved.has(key)),
+      );
+
       return {
         status,
         error: typeof body.error === 'string' ? body.error : exception.name,
         message: this.normalizeMessage(body.message, exception.message),
+        ...(Object.keys(details).length > 0 ? { details } : {}),
       };
     }
 

@@ -50,6 +50,7 @@ export class AppService {
     const healthy = database === 'up' && redis === 'up' && s3 !== 'down';
     const payload = {
       status: healthy ? 'ok' : 'degraded',
+      message: healthy ? 'Service is healthy' : 'One or more dependencies are unavailable',
       database,
       redis,
       s3,
