@@ -1,10 +1,12 @@
-const REQUIRED_KEYS = [
+﻿const REQUIRED_KEYS = [
   'DB_HOST',
   'DB_PORT',
   'DB_USERNAME',
   'DB_PASSWORD',
   'DB_DATABASE',
   'JWT_SECRET',
+  'REDIS_HOST',
+  'REDIS_PORT',
 ] as const;
 
 function asString(value: unknown): string {
@@ -58,6 +60,16 @@ export function validateEnvironment(config: Record<string, unknown>): Record<str
     errors.push('JWT_EXPIRES_IN_SECONDS must be a positive integer');
   }
 
+  const jwtRefreshExpiresIn = Number(config.JWT_REFRESH_EXPIRES_IN_SECONDS ?? 604800);
+  if (!Number.isInteger(jwtRefreshExpiresIn) || jwtRefreshExpiresIn <= 0) {
+    errors.push('JWT_REFRESH_EXPIRES_IN_SECONDS must be a positive integer');
+  }
+
+  const redisPort = Number(config.REDIS_PORT ?? 6379);
+  if (!Number.isInteger(redisPort) || redisPort < 1 || redisPort > 65_535) {
+    errors.push('REDIS_PORT must be an integer between 1 and 65535');
+  }
+
   if (errors.length > 0) {
     throw new Error(`Environment validation failed:\n- ${errors.join('\n- ')}`);
   }
@@ -66,6 +78,8 @@ export function validateEnvironment(config: Record<string, unknown>): Record<str
     ...config,
     PORT: port,
     DB_PORT: dbPort,
+    REDIS_PORT: redisPort,
     JWT_EXPIRES_IN_SECONDS: jwtExpiresIn,
+    JWT_REFRESH_EXPIRES_IN_SECONDS: jwtRefreshExpiresIn,
   };
 }

@@ -1,4 +1,4 @@
-const toBoolean = (
+﻿const toBoolean = (
   value: string | number | boolean | null | undefined,
   fallback: boolean,
 ): boolean => {
@@ -38,6 +38,7 @@ export interface AppConfiguration {
   jwt: {
     secret: string;
     expiresInSeconds: number;
+    refreshExpiresInSeconds: number;
   };
   throttle: {
     ttlMilliseconds: number;
@@ -45,6 +46,21 @@ export interface AppConfiguration {
   };
   logging: {
     requests: boolean;
+  };
+  redis: {
+    host: string;
+    port: number;
+    password?: string;
+    db: number;
+  };
+  s3: {
+    endpoint?: string;
+    region: string;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    publicBaseUrl?: string;
+    forcePathStyle: boolean;
   };
 }
 
@@ -71,6 +87,7 @@ export const configuration = (): AppConfiguration => ({
   jwt: {
     secret: process.env.JWT_SECRET ?? '',
     expiresInSeconds: toNumber(process.env.JWT_EXPIRES_IN_SECONDS, 3600),
+    refreshExpiresInSeconds: toNumber(process.env.JWT_REFRESH_EXPIRES_IN_SECONDS, 604800),
   },
   throttle: {
     ttlMilliseconds: toNumber(process.env.THROTTLE_TTL_MS, 60_000),
@@ -78,5 +95,20 @@ export const configuration = (): AppConfiguration => ({
   },
   logging: {
     requests: toBoolean(process.env.LOG_REQUESTS, true),
+  },
+  redis: {
+    host: process.env.REDIS_HOST ?? 'localhost',
+    port: toNumber(process.env.REDIS_PORT, 6379),
+    password: process.env.REDIS_PASSWORD || undefined,
+    db: toNumber(process.env.REDIS_DB, 0),
+  },
+  s3: {
+    endpoint: process.env.S3_ENDPOINT || undefined,
+    region: process.env.S3_REGION ?? 'us-east-1',
+    bucket: process.env.S3_BUCKET ?? '',
+    accessKeyId: process.env.S3_ACCESS_KEY ?? '',
+    secretAccessKey: process.env.S3_SECRET_KEY ?? '',
+    publicBaseUrl: process.env.S3_PUBLIC_BASE_URL || undefined,
+    forcePathStyle: toBoolean(process.env.S3_FORCE_PATH_STYLE, true),
   },
 });

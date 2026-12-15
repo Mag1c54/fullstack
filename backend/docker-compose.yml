@@ -1,4 +1,4 @@
-services:
+﻿services:
   nestjs:
     container_name: nest_app
     build:
@@ -15,8 +15,10 @@ services:
     environment:
       # Inside the Compose network the database hostname is the service name.
       DB_HOST: postgres
+      REDIS_HOST: redis
     depends_on:
       - postgres
+      - redis
 
   postgres:
     container_name: postgres_db
@@ -30,6 +32,15 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    container_name: redis_cache
+    image: redis:7-alpine
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
 
   pgadmin:
     container_name: pgadmin
@@ -45,3 +56,4 @@ services:
 
 volumes:
   postgres_data:
+  redis_data:
