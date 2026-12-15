@@ -35,7 +35,7 @@ export class Employee {
   email: string;
 
   @ApiPropertyOptional({ example: 'Senior Engineer', nullable: true })
-  @Column({ length: 120, nullable: true })
+  @Column({ type: 'varchar', length: 120, nullable: true })
   position: string | null;
 
   @ApiPropertyOptional({ example: 5500, nullable: true })
