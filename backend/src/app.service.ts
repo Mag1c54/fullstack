@@ -1,12 +1,16 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+﻿import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
+import { RedisService } from './redis/redis.service.js';
+import { StorageService } from './storage/storage.service.js';
 
 @Injectable()
 export class AppService {
   constructor(
     private readonly configService: ConfigService,
     private readonly dataSource: DataSource,
+    private readonly redisService: RedisService,
+    private readonly storageService: StorageService,
   ) {}
 
   getInfo() {
@@ -20,17 +24,44 @@ export class AppService {
   }
 
   async getHealth() {
+    let database: 'up' | 'down' = 'up';
+    let redis: 'up' | 'down' = 'up';
+    let s3: 'up' | 'down' | 'not_configured' = 'not_configured';
+
     try {
       await this.dataSource.query('SELECT 1');
     } catch {
-      throw new ServiceUnavailableException('Database is unavailable');
+      database = 'down';
     }
 
-    return {
-      status: 'ok',
-      database: 'up',
+    try {
+      const pong = await this.redisService.ping();
+      redis = pong?.toUpperCase() === 'PONG' ? 'up' : 'down';
+    } catch {
+      redis = 'down';
+    }
+
+    try {
+      s3 = await this.storageService.checkHealth();
+    } catch {
+      s3 = 'down';
+    }
+
+    const healthy = database === 'up' && redis === 'up' && s3 !== 'down';
+    const payload = {
+      status: healthy ? 'ok' : 'degraded',
+      database,
+      redis,
+      s3,
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     };
+
+    if (!healthy) {
+      throw new ServiceUnavailableException(payload);
+    }
+
+    return payload;
   }
 }
+

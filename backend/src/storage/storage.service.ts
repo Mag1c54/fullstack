@@ -1,4 +1,9 @@
-﻿import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+﻿import {
+  S3Client,
+  PutObjectCommand,
+  DeleteObjectCommand,
+  HeadBucketCommand,
+} from '@aws-sdk/client-s3';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
@@ -49,6 +54,22 @@ export class StorageService {
 
   isConfigured(): boolean {
     return this.client !== null;
+  }
+
+  async checkHealth(): Promise<'up' | 'down' | 'not_configured'> {
+    if (!this.client || !this.bucket) {
+      return 'not_configured';
+    }
+
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return 'up';
+    } catch (error) {
+      this.logger.warn(
+        `S3 health check failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 'down';
+    }
   }
 
   async upload(file: UploadedFileLike, folder = 'uploads'): Promise<UploadResult> {
