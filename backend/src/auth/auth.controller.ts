@@ -1,4 +1,4 @@
-import {
+﻿import {
   Body,
   Controller,
   Get,
@@ -13,8 +13,8 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
 import { AuditService } from '../audit/audit.service.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
@@ -23,8 +23,11 @@ import type { RequestWithContext } from '../common/interfaces/request-with-conte
 import { User } from '../users/user.entity.js';
 import { AuthService } from './auth.service.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
 
 @ApiTags('Authentication')
 @Controller({ path: 'auth', version: '1' })
@@ -35,9 +38,8 @@ export class AuthController {
   ) {}
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('register')
-  @ApiOperation({ summary: 'Register a new user and issue a JWT access token' })
+  @ApiOperation({ summary: 'Register a new user and issue JWT access + refresh tokens' })
   @ApiCreatedResponse({ type: AuthResponseDto })
   async register(
     @Body() dto: RegisterDto,
@@ -57,16 +59,17 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @Post('login')
-  @ApiOperation({ summary: 'Sign in with email and password' })
-  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiOperation({ summary: 'Sign in with email and password (5 attempts/minute per IP via Redis)' })
+  @ApiOkResponse({ type: AuthResponseDto, description: 'Authenticated with access and refresh tokens' })
+  @ApiTooManyRequestsResponse({ description: 'Too many login attempts (5 per minute per IP)' })
   async login(
     @Body() dto: LoginDto,
     @Req() request: RequestWithContext,
   ): Promise<AuthResponseDto> {
-    const result = await this.authService.login(dto);
+    const ip = request.ip || request.socket?.remoteAddress || 'unknown';
+    const result = await this.authService.login(dto, ip);
     await this.auditService.log({
       action: 'auth.login',
       actorId: result.user.id,
@@ -76,6 +79,42 @@ export class AuthController {
     });
 
     return result;
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Post('refresh')
+  @ApiOperation({ summary: 'Issue a new access/refresh token pair using a stored refresh token' })
+  @ApiOkResponse({ type: AuthResponseDto })
+  async refresh(@Body() dto: RefreshTokenDto): Promise<AuthResponseDto> {
+    return this.authService.refresh(dto.refreshToken);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('logout')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke the current user refresh token stored in Redis' })
+  @ApiOkResponse({ description: 'Refresh token revoked' })
+  async logout(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.logout(user.id);
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Post('forgot-password')
+  @ApiOperation({ summary: 'Generate a temporary password reset code with TTL (10 minutes)' })
+  @ApiOkResponse({ description: 'Reset code created (returned in dev mode only)' })
+  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto.email);
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Post('reset-password')
+  @ApiOperation({ summary: 'Reset password using the temporary code' })
+  @ApiOkResponse({ description: 'Password reset successfully' })
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
   }
 
   @Get('me')
