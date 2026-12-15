@@ -1,4 +1,4 @@
-import {
+﻿import {
   MiddlewareConsumer,
   Module,
   NestModule,
@@ -16,9 +16,17 @@ import { AuthModule } from './auth/auth.module.js';
 import { RequestLoggingMiddleware } from './common/middleware/request-logging.middleware.js';
 import { configuration } from './config/configuration.js';
 import { validateEnvironment } from './config/env.validation.js';
+import { DepartmentsModule } from './departments/departments.module.js';
+import { EmployeesModule } from './employees/employees.module.js';
+import { HealthController } from './health/health.controller.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { TaskEventsModule } from './notifications/task-events.module.js';
+import { RedisModule } from './redis/redis.module.js';
 import { SeedModule } from './database/seeds/seed.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { ProductsModule } from './products/products.module.js';
+import { StorageModule } from './storage/storage.module.js';
+import { TasksModule } from './tasks/tasks.module.js';
 import { UsersModule } from './users/users.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -50,6 +58,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       }),
     }),
 
+    RedisModule,
+    StorageModule,
+    NotificationsModule,
+    TaskEventsModule,
+
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -80,9 +93,12 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuthModule,
     ProductsModule,
     OrdersModule,
+    DepartmentsModule,
+    EmployeesModule,
+    TasksModule,
     SeedModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [
     AppService,
     {
@@ -98,3 +114,5 @@ export class AppModule implements NestModule {
       .forRoutes({ path: '{*splat}', method: RequestMethod.ALL });
   }
 }
+
+
