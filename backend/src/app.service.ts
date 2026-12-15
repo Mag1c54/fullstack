@@ -27,6 +27,7 @@ export class AppService {
     let database: 'up' | 'down' = 'up';
     let redis: 'up' | 'down' = 'up';
     let s3: 'up' | 'down' | 'not_configured' = 'not_configured';
+    let s3Reason: string | undefined;
 
     try {
       await this.dataSource.query('SELECT 1');
@@ -42,9 +43,12 @@ export class AppService {
     }
 
     try {
-      s3 = await this.storageService.checkHealth();
-    } catch {
+      const s3Health = await this.storageService.checkHealth();
+      s3 = s3Health.status;
+      s3Reason = s3Health.reason;
+    } catch (error) {
       s3 = 'down';
+      s3Reason = error instanceof Error ? error.message : String(error);
     }
 
     const healthy = database === 'up' && redis === 'up' && s3 !== 'down';
@@ -54,6 +58,7 @@ export class AppService {
       database,
       redis,
       s3,
+      ...(s3Reason ? { s3Reason } : {}),
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     };

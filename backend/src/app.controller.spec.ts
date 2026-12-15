@@ -10,7 +10,7 @@ describe('AppController', () => {
   let appController: AppController;
   const dataSource = { query: vi.fn().mockResolvedValue([{ '?column?': 1 }]) };
   const redisService = { ping: vi.fn().mockResolvedValue('PONG') };
-  const storageService = { checkHealth: vi.fn().mockResolvedValue('up') };
+  const storageService = { checkHealth: vi.fn().mockResolvedValue({ status: 'up' }) };
 
   beforeEach(async () => {
     const app: TestingModule = await Test.createTestingModule({

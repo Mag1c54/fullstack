@@ -3,6 +3,7 @@
   PutObjectCommand,
   DeleteObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -56,20 +57,44 @@ export class StorageService {
     return this.client !== null;
   }
 
-  async checkHealth(): Promise<'up' | 'down' | 'not_configured'> {
+  async checkHealth(): Promise<{ status: 'up' | 'down' | 'not_configured'; reason?: string }> {
     if (!this.client || !this.bucket) {
-      return 'not_configured';
+      return { status: 'not_configured', reason: 'S3 env is not fully configured' };
     }
 
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
-      return 'up';
-    } catch (error) {
-      this.logger.warn(
-        `S3 health check failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return 'down';
+      return { status: 'up' };
+    } catch (headError) {
+      // Some S3-compatible providers/keys disallow HeadBucket but allow ListObjectsV2.
+      try {
+        await this.client.send(
+          new ListObjectsV2Command({ Bucket: this.bucket, MaxKeys: 1 }),
+        );
+        return { status: 'up' };
+      } catch (listError) {
+        const reason = this.formatError(listError ?? headError);
+        this.logger.warn(JSON.stringify({ event: 'storage.health.failed', bucket: this.bucket, reason }));
+        return { status: 'down', reason };
+      }
     }
+  }
+
+  private formatError(error: unknown): string {
+    if (!(error instanceof Error)) return String(error);
+    const anyErr = error as Error & {
+      name?: string;
+      Code?: string;
+      code?: string;
+      $metadata?: { httpStatusCode?: number };
+    };
+    const parts = [
+      anyErr.name,
+      anyErr.Code || anyErr.code,
+      anyErr.$metadata?.httpStatusCode ? `http=${anyErr.$metadata.httpStatusCode}` : undefined,
+      anyErr.message,
+    ].filter(Boolean);
+    return parts.join(': ');
   }
 
   async upload(file: UploadedFileLike, folder = 'uploads'): Promise<UploadResult> {
