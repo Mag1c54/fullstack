@@ -2,9 +2,12 @@ import './setup-env.js';
 import pg from 'pg';
 import { DataSource } from 'typeorm';
 import { AuditLog } from '../src/audit/audit-log.entity.js';
+import { Department } from '../src/departments/department.entity.js';
+import { Employee } from '../src/employees/employee.entity.js';
 import { OrderItem } from '../src/orders/order-item.entity.js';
 import { Order } from '../src/orders/order.entity.js';
 import { Product } from '../src/products/product.entity.js';
+import { Task } from '../src/tasks/task.entity.js';
 import { User } from '../src/users/user.entity.js';
 
 const { Client } = pg;
@@ -55,7 +58,7 @@ export default async function globalSetup(): Promise<void> {
     username,
     password,
     database,
-    entities: [User, Product, Order, OrderItem, AuditLog],
+    entities: [User, Product, Order, OrderItem, AuditLog, Department, Employee, Task],
     synchronize: true,
     dropSchema: true,
   });
