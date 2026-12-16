@@ -22,7 +22,10 @@ cd frontend
 npm install
 npm run dev      # http://localhost:5173, прокси /api и /health → http://localhost:3000
 npm run build    # tsc -b && vite build
-npm run lint
+npm run lint     # oxlint
+npm test         # vitest run (jsdom + Testing Library)
+npm run test:watch
+npm run test:cov
 ```
 
 Переменные окружения (`.env`): `VITE_API_URL=/api` (в dev проксируется Vite на backend).
@@ -45,12 +48,39 @@ src/
     api/      # http.ts (axios + refresh), endpoints.ts (все вызовы API по доменам)
     config/   # env.ts
     lib/      # utils.ts (formatMoney, formatDate, getErrorMessage)
-    types/    # index.ts (доменные типы/enums), api.ts (DTO и response-типы)
+    types/    # index.ts (доменные типы), api.ts (DTO и response-типы)
     ui/       # переиспользуемые UI-примитивы (PageHeader)
+  test/       # setup.ts для Vitest (jest-dom, matchMedia, ResizeObserver, cleanup)
 ```
 
 Правила импортов: `pages → widgets → features → entities → shared`. Никогда не импортировать
 слой выше из слоя ниже. Внутри `shared` допустимы импорты между модулями.
+
+Правила по папкам:
+
+- `app/providers/` — только провайдеры (QueryClient с retry/refetch настройками, AntD
+  theme и `App`). Не добавлять сюда бизнес-состояние.
+- `app/router/guards.tsx` — `ProtectedRoute` (редирект на `/login` без токена) и
+  `PublicOnlyRoute` (редирект на `/dashboard` с токеном). `app/router/index.tsx` —
+  lazy-страницы через `React.lazy` + `Suspense`, маршруты и редирект `*`.
+- `app/styles/index.css` — только общие классы/переменные (`page-header`, `page-card`,
+  `toolbar`, `pre-json`, `stat-card`), без стилей конкретных страниц.
+- `pages/<domain>/index.tsx` — один маршрут = один именованный экспорт `XxxPage`;
+  только композиция UI, локальный UI-state фильтров/модалок, вызовы API-клиентов и
+  query/mutation хуков. Не импортировать другие страницы.
+- `widgets/` — крупные переиспользуемые блоки каркаса (`app-layout`: меню, шапка,
+  refresh/logout); не содержит логики конкретных доменов.
+- `features/` — создавать под пользовательские сценарии по мере роста (формы действий,
+  CRUD-модалки), чтобы `pages` оставались тонкими.
+- `entities/` — доменные модели/сторы: `entities/session/model.ts` — Zustand `persist`
+  (user + токены), helpers `setSession/clearSession/getAccessToken/getRefreshToken`.
+- `shared/api/http.ts` — единственный axios-клиент с интерсепторами; `shared/api/endpoints.ts` —
+  все запросы, сгруппированные по доменам, и распаковка ответов backend. Компоненты
+  и страницы не импортируют axios напрямую.
+- `shared/lib/utils.ts` — чистые функции без React/состояния; `shared/config/env.ts` —
+  константы окружения и ключи localStorage; `shared/types/` — типы без логики;
+  `shared/ui/` — небольшие презентационные компоненты без запросов.
+- Тесты лежат рядом с кодом: `*.spec.ts` / `*.spec.tsx` (см. раздел «Тесты»).
 
 Когда проект растёт, новые сущности выносим в `entities/<name>` (типы, api-хуки, model),
 действия — в `features/<name>`, а `pages/*` оставляем тонкими.
@@ -85,12 +115,12 @@ src/
 
 ### Форматы ответов backend (важно!)
 
-| Домен | List | Item endpoints |
-|---|---|---|
-| auth/login/register/refresh | — | объект `AuthResponse` (без обёртки) |
-| auth/me, users, products, orders, audit | `{ data, meta }` | `{ data }` |
-| products v2 | `{ items, pagination }` | `{ item }` |
-| departments, employees, tasks | `{ items, meta }` | **сырой объект** (без `{ data }`) |
+| Домен                                   | List                    | Item endpoints                      |
+| --------------------------------------- | ----------------------- | ----------------------------------- |
+| auth/login/register/refresh             | —                       | объект `AuthResponse` (без обёртки) |
+| auth/me, users, products, orders, audit | `{ data, meta }`        | `{ data }`                          |
+| products v2                             | `{ items, pagination }` | `{ item }`                          |
+| departments, employees, tasks           | `{ items, meta }`       | **сырой объект** (без `{ data }`)   |
 
 - `departments/employees/tasks` отвечают сырыми сущностями — не оборачивать в `.data`.
 - Upload картинки сотрудника: `POST /v1/employees/:id/image`, multipart, **поле `image`**,
@@ -121,8 +151,46 @@ src/
 3. Добавить/расширить страницу в `pages/<domain>/index.tsx` (PageHeader, фильтры, таблица,
    модалка, Drawer с JSON).
 4. Пункт меню и маршрут — `widgets/app-layout/index.tsx` и `app/router/index.tsx` (lazy + Suspense).
-5. Проверить `npm run build` и, при необходимости, `npm run lint`.
+5. Проверить `npm run lint`, `npm test`, `npm run build` (или корневые `npm run lint`,
+   `npm test`, `npm run build`); при необходимости — `npm run test:cov`.
 6. Обновить этот SKILL.md, если появились новые архитектурные договорённости.
+
+## Тесты
+
+- Стек: Vitest 5 + jsdom + `@testing-library/react` + `@testing-library/jest-dom` +
+  `@testing-library/user-event`. Конфиг — `frontend/vitest.config.ts` (alias `@` → `src`,
+  setup — `src/test/setup.ts`).
+- `src/test/setup.ts` подключает jest-dom, чистит DOM и `localStorage` после каждого теста,
+  добавляет полифилы `matchMedia` и `ResizeObserver` для Ant Design в jsdom.
+- Правила: тесты рядом с кодом (`*.spec.ts` / `*.spec.tsx`), проверять поведение и контракт,
+  а не детали реализации/снапшоты; сеть мокать через кастомный `axios` adapter
+  (`http.defaults.adapter`/`rawHttp.defaults.adapter`), а не реальные запросы; после
+  тестов очищать сессию (`clearSession()`).
+- Что уже покрыто:
+  - `shared/lib/utils.spec.ts` — `getErrorMessage`, `formatDate`, `formatMoney`;
+  - `entities/session/model.spec.ts` — Zustand-сессия, persist, helpers, очистка токенов;
+  - `shared/api/http.spec.ts` — Bearer-заголовок, 401 → refresh → retry, single-flight
+    refresh для параллельных запросов, очистка сессии при ошибке refresh, запрет
+    повторного retry, пропуск refresh для auth-эндпоинтов и без refresh-токена;
+  - `shared/api/endpoints.spec.ts` — контракт распаковки ответов всех доменов
+    (v1/v2 products, `{ data }`, `{ items, meta }`, сырые сущности CRM, multipart image,
+    version-neutral system endpoints);
+  - `app/router/guards.spec.tsx` — `ProtectedRoute` и `PublicOnlyRoute`;
+  - `shared/ui/PageHeader.spec.tsx` — заголовок/подзаголовок/extra;
+  - `pages/login/index.spec.tsx` — успешный вход (сессия + редирект) и ошибка входа.
+- При добавлении новой логики (utils, guard, interceptor, endpoint, сложная форма/страница)
+  добавлять сфокусированный тест в том же слое.
+
+## Husky и проверки в корне
+
+В корне репозитория настроены git-хуки (`npm install` в корне ставит их через `prepare`):
+
+- `pre-commit` → `npx lint-staged`: staged `frontend/**/*.{ts,tsx}` форматируются
+  Prettier (`frontend/.prettierrc`) и проверяются `oxlint`; `css/json/md` — Prettier.
+- `commit-msg` → `npx commitlint`: сообщение должно соответствовать Conventional
+  Commits (`<type>(<scope>): <summary>`), правила в корневом `commitlint.config.mjs`.
+- `pre-push` → `npm test` (unit backend + Vitest frontend).
+- Общие команды из корня: `npm run lint`, `npm test`, `npm run build`, `npm run format`.
 
 ## Известные особенности
 

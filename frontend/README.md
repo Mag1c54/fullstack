@@ -24,11 +24,11 @@ VITE_API_URL=http://localhost:3000/api
 
 ## Демо-аккаунты (из seed)
 
-| Роль | Email | Пароль |
-|---|---|---|
-| Admin | `admin@example.com` | `Admin123!` |
+| Роль    | Email                 | Пароль        |
+| ------- | --------------------- | ------------- |
+| Admin   | `admin@example.com`   | `Admin123!`   |
 | Manager | `manager@example.com` | `Manager123!` |
-| User | `user@example.com` | `User123!` |
+| User    | `user@example.com`    | `User123!`    |
 
 ## Что покрыто
 
@@ -42,22 +42,36 @@ VITE_API_URL=http://localhost:3000/api
 
 ## Структура и правила
 
-Архитектура и договорённости описаны в [`SKILL.md`](./SKILL.md) и [`AGENTS.md`](./AGENTS.md).
+Архитектура, правила по папкам, тесты и husky описаны в [`SKILL.md`](./SKILL.md) и [`AGENTS.md`](./AGENTS.md);
+обзор всего репозитория — в [`../README.md`](../README.md) и [`../AGENTS.md`](../AGENTS.md).
 
 ```text
 src/
-  app/      # providers, router, styles
-  pages/    # страницы-маршруты (lazy)
+  app/      # providers, router (+ guards), styles
+  pages/    # страницы-маршруты (lazy), тонкая композиция UI
   widgets/  # app-layout
-  entities/ # session (Zustand)
-  shared/   # api, config, lib, types, ui
+  features/ # пользовательские действия (по мере роста)
+  entities/ # session (Zustand + persist)
+  shared/   # api (http, endpoints), config, lib, types, ui
+  test/     # setup для Vitest + Testing Library
 ```
+
+Правила импортов: `app → pages → widgets → features → entities → shared`. Все запросы —
+через `shared/api/endpoints.ts` и `shared/api/http.ts`; серверное состояние — TanStack Query,
+сессия — Zustand; UI — Ant Design 6, `PageHeader` + `page-card`. Тесты — `*.spec.ts(x)` рядом
+с кодом.
 
 ## Скрипты
 
 ```bash
-npm run dev      # dev-сервер
-npm run build    # tsc -b && vite build
-npm run preview  # превью production-сборки
-npm run lint     # oxlint
+npm run dev        # dev-сервер
+npm run build      # tsc -b && vite build
+npm run preview    # превью production-сборки
+npm run lint       # oxlint
+npm test           # vitest run
+npm run test:watch # vitest в watch-режиме
+npm run test:cov   # покрытие
 ```
+
+В корне репозитория установлены git-хуки (husky + lint-staged): `pre-commit` форматирует и
+линтует затронутые файлы, `pre-push` запускает unit-тесты backend и frontend.
