@@ -1,0 +1,21 @@
+{
+  "name": "fullstack",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Fullstack NestJS API + React admin console",
+  "scripts": {
+    "prepare": "husky",
+    "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
+    "test": "npm --prefix backend test && npm --prefix frontend test",
+    "test:e2e": "npm --prefix backend run test:e2e",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "format": "prettier --config backend/.prettierrc --write \"backend/src/**/*.ts\" \"backend/test/**/*.ts\" && prettier --config frontend/.prettierrc --write \"frontend/src/**/*.{ts,tsx,css}\" \"frontend/*.{ts,json,md}\""
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.2.7",
+    "prettier": "^3.6.2"
+  }
+}
