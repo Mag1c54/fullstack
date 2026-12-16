@@ -15,17 +15,18 @@
 
 ## Обёртки ответов (важно для фронта!)
 
-| Контроллер | List | Item / mutation |
-|---|---|---|
-| `users`, `products v1`, `orders`, `audit-logs` | `{ data, meta }` | `{ data }` |
-| `products v2` | `{ items, pagination }` | `{ item }` |
-| `auth/me` | — | `{ data }` |
-| `departments`, `employees`, `tasks` | `{ items, meta }` | **сырой объект/массив без обёртки** |
-| `employees/:id/image` POST/DELETE | — | `{ employee, image }` / `{ employee, image: null }` |
-| `tasks` DELETE, `employees` DELETE | — | `{ deleted: true, id }` |
-| `auth/forgot-password` | — | `{ message, code? }` (код в dev) |
+| Контроллер                                     | List                    | Item / mutation                                     |
+| ---------------------------------------------- | ----------------------- | --------------------------------------------------- |
+| `users`, `products v1`, `orders`, `audit-logs` | `{ data, meta }`        | `{ data }`                                          |
+| `products v2`                                  | `{ items, pagination }` | `{ item }`                                          |
+| `auth/me`                                      | —                       | `{ data }`                                          |
+| `departments`, `employees`, `tasks`            | `{ items, meta }`       | **сырой объект/массив без обёртки**                 |
+| `employees/:id/image` POST/DELETE              | —                       | `{ employee, image }` / `{ employee, image: null }` |
+| `tasks` DELETE, `employees` DELETE             | —                       | `{ deleted: true, id }`                             |
+| `auth/forgot-password`                         | —                       | `{ message, code? }` (код в dev)                    |
 
 Если меняешь форму ответа или путь — **обязательно обнови**:
+
 - `frontend/src/shared/types/api.ts` (DTO/response-типы),
 - `frontend/src/shared/api/endpoints.ts` (вызовы),
 - соответствующую страницу `frontend/src/pages/<domain>/index.tsx`,
@@ -49,7 +50,23 @@
 - `departments`, `employees`, `tasks` кэшируются в Redis; мутации инвалидируют кэш.
 - `GET /api/v1/health/redis` доступен только вне production.
 
+## Структура
+
+- `src/<domain>/` — один NestJS-модуль на домен: контроллеры, сервисы, сущности, `dto/`,
+  enum'ы. Бизнес-логика/транзакции — в сервисах; контроллеры тонкие.
+- `src/common/` — guards, decorators, filters, middleware, pagination/security/utils без
+  доменной логики; unit-тесты `*.spec.ts` рядом.
+- `src/config/` — конфигурация, env validation, Swagger; `src/database/seeds/` — seed.
+- `test/` — e2e (`*.e2e-spec.ts`) против отдельной БД `*_test`.
+- `docs/` — заметки по интеграциям (`redis-and-s3.md`).
+- Подробные правила по папкам всего репозитория — в корневом `README.md`/`AGENTS.md`.
+
 ## Проверка
 
 - Swagger: `http://localhost:3000/api/docs`, OpenAPI JSON: `/api/docs-json`.
-- При изменении API запускай `npm test` / `npm run test:e2e` в `backend/`.
+- Unit: `npm test` из `backend/`; e2e: `npm run test:e2e`; lint: `npm run lint`.
+- В корне репозитория настроены husky-хуки: `pre-commit` запускает lint-staged (Prettier +
+  oxlint для затронутых пакетов), `commit-msg` проверяет Conventional Commits через
+  commitlint, `pre-push` — `npm test` (unit backend + frontend).
+- Изменения API синхронизировать с `frontend/src/shared/types/api.ts`,
+  `frontend/src/shared/api/endpoints.ts`, страницами и обоими `SKILL.md`.

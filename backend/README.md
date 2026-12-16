@@ -38,36 +38,36 @@ The API listens on `http://localhost:3000` by default. When you run the whole st
 
 ### Seeded accounts
 
-| Role    | Email                  | Password     |
-| ------- | ---------------------- | ------------ |
-| Admin   | `admin@example.com`    | `Admin123!`  |
-| Manager | `manager@example.com`  | `Manager123!`|
-| User    | `user@example.com`     | `User123!`   |
-| User    | `customer2@example.com`| `User123!`   |
+| Role    | Email                   | Password      |
+| ------- | ----------------------- | ------------- |
+| Admin   | `admin@example.com`     | `Admin123!`   |
+| Manager | `manager@example.com`   | `Manager123!` |
+| User    | `user@example.com`      | `User123!`    |
+| User    | `customer2@example.com` | `User123!`    |
 
 Seeding also creates 15 products across five categories and two demo orders for
 `user@example.com`. The seed is idempotent: running it again updates the same records.
 
 ### Environment variables
 
-| Variable                  | Default           | Purpose                                      |
-| ------------------------- | ----------------- | -------------------------------------------- |
-| `PORT`                    | `3000`            | HTTP port                                    |
-| `DB_HOST`                 | `localhost`       | PostgreSQL host (`postgres` inside Compose)  |
-| `DB_PORT`                 | `5432`            | PostgreSQL port                              |
-| `DB_USERNAME`             | `postgres`        | Database user                                |
-| `DB_PASSWORD`             | `postgres`        | Database password                            |
-| `DB_DATABASE`             | `nestdb`          | Database name                                |
-| `DB_SYNCHRONIZE`          | `true` in dev     | Let TypeORM create/update the schema         |
-| `DB_LOGGING`              | `false`           | Log SQL queries                              |
-| `JWT_SECRET`              | — (required)      | JWT signing secret, at least 16 characters   |
-| `JWT_EXPIRES_IN_SECONDS`  | `3600`            | Access token lifetime                        |
-| `CORS_ORIGIN`             | `*`               | Comma-separated allowed origins              |
-| `API_DOCS_PATH`           | `api/docs`        | Swagger UI path                              |
-| `LOG_REQUESTS`            | `true`            | Structured access logs                       |
-| `THROTTLE_TTL_MS`         | `60000`           | Rate-limit window                            |
-| `THROTTLE_LIMIT`          | `100`             | Requests per window per IP                   |
-| `APP_NAME`                | `Fullstack API`   | Service name shown in `/`                    |
+| Variable                 | Default         | Purpose                                     |
+| ------------------------ | --------------- | ------------------------------------------- |
+| `PORT`                   | `3000`          | HTTP port                                   |
+| `DB_HOST`                | `localhost`     | PostgreSQL host (`postgres` inside Compose) |
+| `DB_PORT`                | `5432`          | PostgreSQL port                             |
+| `DB_USERNAME`            | `postgres`      | Database user                               |
+| `DB_PASSWORD`            | `postgres`      | Database password                           |
+| `DB_DATABASE`            | `nestdb`        | Database name                               |
+| `DB_SYNCHRONIZE`         | `true` in dev   | Let TypeORM create/update the schema        |
+| `DB_LOGGING`             | `false`         | Log SQL queries                             |
+| `JWT_SECRET`             | — (required)    | JWT signing secret, at least 16 characters  |
+| `JWT_EXPIRES_IN_SECONDS` | `3600`          | Access token lifetime                       |
+| `CORS_ORIGIN`            | `*`             | Comma-separated allowed origins             |
+| `API_DOCS_PATH`          | `api/docs`      | Swagger UI path                             |
+| `LOG_REQUESTS`           | `true`          | Structured access logs                      |
+| `THROTTLE_TTL_MS`        | `60000`         | Rate-limit window                           |
+| `THROTTLE_LIMIT`         | `100`           | Requests per window per IP                  |
+| `APP_NAME`               | `Fullstack API` | Service name shown in `/`                   |
 
 `DB_SYNCHRONIZE=true` is convenient for development and tests. Use migrations and
 `DB_SYNCHRONIZE=false` in production.
@@ -76,7 +76,7 @@ Seeding also creates 15 products across five categories and two demo orders for
 
 ```text
 src/
-  app.module.ts            root module (config, database, throttling, features, Observe)
+  app.module.ts            root module (config, database, throttling, features, queues, Observe)
   bootstrap.ts             versioning, prefix, Swagger, CORS, Helmet, validation, filters
   main.ts                  entry point
   config/                  configuration, env validation, Swagger document builder
@@ -87,16 +87,48 @@ src/
     guards/                JwtAuthGuard, RolesGuard
     interfaces/            authenticated request/user types
     middleware/            request id + access logging
-    security/              bcrypt password service
-    utils/                 pagination, transformers
-  auth/                    register/login/me, JWT strategy and module wiring
+    security/              bcrypt password service (+ unit spec)
+    utils/                 pagination, transformers (+ unit specs)
+  auth/                    register/login/refresh/logout/me, forgot/reset password, JWT strategy
   users/                   user CRUD, roles, profile, admin safeguards
-  products/                product CRUD (v1 + v2), filtering and search
+  products/                product CRUD (v1 + v2 controllers), filtering, search, v2 mapper
   orders/                  orders, order items, status transitions, stock transactions
+  departments/             departments CRUD with Redis cache invalidation
+  employees/               employees CRUD, S3 image upload/delete
+  tasks/                   tasks CRUD, assignment, cache, queue events
   audit/                   persisted audit log and admin read endpoint
+  notifications/           BullMQ queues/processors and task event handlers
+  redis/                   Redis module, service and constants (cache, rate limits, locks)
+  storage/                 S3-compatible storage module/service
+  health/                  dependency health checks (database, Redis, S3)
   database/seeds/          idempotent seed service and CLI runner
 test/                      e2e specs, test database bootstrap and helpers
+docs/                      redis-and-s3 integration notes
+.agents/, .claude/         reference NestJS agent skills (not runtime code)
 ```
+
+Folder rules:
+
+- **`src/<domain>/`** — one NestJS module per domain (`*.module.ts`, controllers, services,
+  entities, enums, DTOs in `dto/`). Controllers stay thin (validation, role checks, audit
+  calls); business logic, transactions and cache invalidation live in services. Keep
+  relative ESM imports ending in `.js`, use `import.meta.dirname`, never `jest`.
+- **`src/common/`** — shared infrastructure only, no domain logic; unit tests sit beside
+  code as `*.spec.ts`.
+- **`src/config/`** — typed configuration, env validation and Swagger setup; secrets come
+  from env only.
+- **`src/database/seeds/`** — idempotent seed data and standalone CLI runner.
+- **`test/`** — e2e specs (`*.e2e-spec.ts`) and helpers only; dedicated database ending in
+  `_test`, schema built once and tables truncated before each spec file.
+- **API response contracts** — `users`/`products v1`/`orders`/`audit-logs` use `{ data, meta }`
+  for lists and `{ data }` for items; `products v2` uses `{ items, pagination }` / `{ item }`;
+  `departments`/`employees`/`tasks` return `{ items, meta }` for lists and raw entities for
+  items; employee image upload is multipart with field `image`. Any change here must be
+  synced with `frontend/src/shared/types/api.ts`, `frontend/src/shared/api/endpoints.ts`,
+  the affected pages, and both `SKILL.md` files.
+- **Tests** — new behavior gets focused tests: unit spec beside the code or e2e when API /
+  DB / transaction behavior changes. Root git hooks live in `.husky/`: `pre-commit` runs
+  lint-staged (Prettier + `oxlint` for touched projects), `pre-push` runs `npm test`.
 
 ## API
 
@@ -110,63 +142,63 @@ Base URL: `http://localhost:3000`.
 
 ### System
 
-| Method | Path      | Auth | Description                          |
-| ------ | --------- | ---- | ------------------------------------ |
-| GET    | `/`       | —    | Service metadata and API versions    |
-| GET    | `/health` | —    | Liveness + database check            |
+| Method | Path      | Auth | Description                       |
+| ------ | --------- | ---- | --------------------------------- |
+| GET    | `/`       | —    | Service metadata and API versions |
+| GET    | `/health` | —    | Liveness + database check         |
 
 ### Authentication
 
-| Method | Path                   | Auth | Description                              |
-| ------ | ---------------------- | ---- | ---------------------------------------- |
-| POST   | `/api/v1/auth/register`| —    | Register a user and receive a JWT        |
-| POST   | `/api/v1/auth/login`   | —    | Sign in and receive a JWT                |
-| GET    | `/api/v1/auth/me`      | JWT  | Current user from the token              |
+| Method | Path                    | Auth | Description                       |
+| ------ | ----------------------- | ---- | --------------------------------- |
+| POST   | `/api/v1/auth/register` | —    | Register a user and receive a JWT |
+| POST   | `/api/v1/auth/login`    | —    | Sign in and receive a JWT         |
+| GET    | `/api/v1/auth/me`       | JWT  | Current user from the token       |
 
 Send the token as `Authorization: Bearer <accessToken>`.
 
 ### Users
 
-| Method | Path               | Roles        | Description                             |
-| ------ | ------------------ | ------------ | --------------------------------------- |
-| GET    | `/api/v1/users`    | Admin        | Paginated/filterable user list          |
-| GET    | `/api/v1/users/me` | Any          | Current profile                         |
-| PATCH  | `/api/v1/users/me` | Any          | Update current profile                  |
-| GET    | `/api/v1/users/:id`| Admin        | User by id                              |
-| POST   | `/api/v1/users`    | Admin        | Create a user with a role               |
-| PATCH  | `/api/v1/users/:id`| Admin        | Update name/email/role/status/password   |
-| DELETE | `/api/v1/users/:id`| Admin        | Soft delete (deactivate) a user         |
+| Method | Path                | Roles | Description                            |
+| ------ | ------------------- | ----- | -------------------------------------- |
+| GET    | `/api/v1/users`     | Admin | Paginated/filterable user list         |
+| GET    | `/api/v1/users/me`  | Any   | Current profile                        |
+| PATCH  | `/api/v1/users/me`  | Any   | Update current profile                 |
+| GET    | `/api/v1/users/:id` | Admin | User by id                             |
+| POST   | `/api/v1/users`     | Admin | Create a user with a role              |
+| PATCH  | `/api/v1/users/:id` | Admin | Update name/email/role/status/password |
+| DELETE | `/api/v1/users/:id` | Admin | Soft delete (deactivate) a user        |
 
 Admins cannot deactivate their own account, and the system must keep at least one active
 admin. Deactivated users cannot sign in and existing tokens stop working immediately.
 
 ### Products
 
-| Method | Path                     | Roles           | Description                          |
-| ------ | ------------------------ | --------------- | ------------------------------------ |
-| GET    | `/api/v1/products`       | —               | List (v1 shape)                      |
-| GET    | `/api/v1/products/:id`   | —               | Product by id (v1 shape)             |
-| POST   | `/api/v1/products`       | Admin, Manager  | Create                               |
-| PATCH  | `/api/v1/products/:id`   | Admin, Manager  | Update                               |
-| DELETE | `/api/v1/products/:id`   | Admin, Manager  | Soft delete (deactivate)             |
-| GET    | `/api/v2/products`       | —               | List (v2 shape)                      |
-| GET    | `/api/v2/products/:id`   | —               | Product by id (v2 shape)             |
-| POST   | `/api/v2/products`       | Admin, Manager  | Create (v2 shape)                    |
-| PATCH  | `/api/v2/products/:id`   | Admin, Manager  | Update (v2 shape)                    |
-| DELETE | `/api/v2/products/:id`   | Admin, Manager  | Deactivate (v2 shape)                |
+| Method | Path                   | Roles          | Description              |
+| ------ | ---------------------- | -------------- | ------------------------ |
+| GET    | `/api/v1/products`     | —              | List (v1 shape)          |
+| GET    | `/api/v1/products/:id` | —              | Product by id (v1 shape) |
+| POST   | `/api/v1/products`     | Admin, Manager | Create                   |
+| PATCH  | `/api/v1/products/:id` | Admin, Manager | Update                   |
+| DELETE | `/api/v1/products/:id` | Admin, Manager | Soft delete (deactivate) |
+| GET    | `/api/v2/products`     | —              | List (v2 shape)          |
+| GET    | `/api/v2/products/:id` | —              | Product by id (v2 shape) |
+| POST   | `/api/v2/products`     | Admin, Manager | Create (v2 shape)        |
+| PATCH  | `/api/v2/products/:id` | Admin, Manager | Update (v2 shape)        |
+| DELETE | `/api/v2/products/:id` | Admin, Manager | Deactivate (v2 shape)    |
 
 v1 returns `{ data, meta }`; v2 returns `{ items, pagination }` and adds computed
 `inStock`, `priceFormatted` and `categoryLabel` fields. Existing v1 clients keep working.
 
 ### Orders
 
-| Method | Path                        | Roles          | Description                                      |
-| ------ | --------------------------- | -------------- | ------------------------------------------------ |
+| Method | Path                        | Roles          | Description                                     |
+| ------ | --------------------------- | -------------- | ----------------------------------------------- |
 | GET    | `/api/v1/orders`            | Any            | Users see their own orders; admins/managers all |
-| GET    | `/api/v1/orders/:id`        | Any            | Order details (ownership enforced)               |
-| POST   | `/api/v1/orders`            | Any            | Create an order, atomically decrements stock     |
-| PATCH  | `/api/v1/orders/:id/status` | Admin, Manager | Guarded status transitions                       |
-| DELETE | `/api/v1/orders/:id`        | Any            | Cancel and restore stock (ownership enforced)    |
+| GET    | `/api/v1/orders/:id`        | Any            | Order details (ownership enforced)              |
+| POST   | `/api/v1/orders`            | Any            | Create an order, atomically decrements stock    |
+| PATCH  | `/api/v1/orders/:id/status` | Admin, Manager | Guarded status transitions                      |
+| DELETE | `/api/v1/orders/:id`        | Any            | Cancel and restore stock (ownership enforced)   |
 
 Statuses: `pending → paid → shipped → delivered`; `pending`/`paid` can move to `cancelled`.
 Order creation, cancellation/stock restoration and status changes run in database
@@ -174,9 +206,9 @@ transactions with conditional stock updates and pessimistic row locks.
 
 ### Audit logs
 
-| Method | Path                    | Roles | Description                                |
-| ------ | ----------------------- | ----- | ------------------------------------------ |
-| GET    | `/api/v1/audit-logs`    | Admin | Paginated audit events with filters/search |
+| Method | Path                 | Roles | Description                                |
+| ------ | -------------------- | ----- | ------------------------------------------ |
+| GET    | `/api/v1/audit-logs` | Admin | Paginated audit events with filters/search |
 
 Important events are persisted: registrations, logins (including failures), user changes,
 product changes, order creation/status/cancellation and seeding. Audit writes never break
