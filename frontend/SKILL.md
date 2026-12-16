@@ -40,16 +40,20 @@ src/
     router/   # lazy routes + ProtectedRoute / PublicOnlyRoute
     styles/
   pages/      # страницы-маршруты. Только композиция: фильтры + таблица + модалки/дроверы
+              # рядом с index.tsx могут лежать columns.tsx (описание колонок таблицы)
   widgets/    # крупные блоки. Сейчас: app-layout (Sider + Header + Content)
-  features/   # (создавать по мере роста) действия пользователя: формы логина, CRUD-модалки и т.п.
-  entities/   # (создавать по мере роста) доменные модели/API-хуки: session уже здесь
-    session/  # Zustand-стор сессии + helpers (getAccessToken, setSession, clearSession)
+  features/   # пользовательские сценарии: CRUD-модалки (product/order/user/employee/task/department-form)
+  entities/   # доменные модели/состояние
+    session/  # Zustand-стор сессии + helpers (getAccessToken, setSession, clearSession, usePermissions)
   shared/
-    api/      # http.ts (axios + refresh), endpoints.ts (все вызовы API по доменам)
+    api/      # http.ts (axios + refresh), endpoints.ts (все вызовы API), session-bridge.ts
     config/   # env.ts
-    lib/      # utils.ts (formatMoney, formatDate, getErrorMessage)
+    lib/      # utils.ts (formatMoney, formatDate, getErrorMessage, toDateRangeParams),
+              # dictionaries.ts (опции селектов, статусы, цвета тегов, переходы статусов)
     types/    # index.ts (доменные типы), api.ts (DTO и response-типы)
-    ui/       # переиспользуемые UI-примитивы (PageHeader)
+    ui/       # UI-примитивы: PageHeader, DataTable, FilterBar, FormModal, SortControls,
+              # JsonPreview, JsonDrawer, StatusTag, BooleanTag, AccessDenied, StatCard, AuthShell
+    hooks/    # useTableState, useEditorModal, useDetailDrawer, useApiMutation, useDebouncedValue
   test/       # setup.ts для Vitest (jest-dom, matchMedia, ResizeObserver, cleanup)
 ```
 
@@ -66,24 +70,40 @@ src/
 - `app/styles/index.css` — только общие классы/переменные (`page-header`, `page-card`,
   `toolbar`, `pre-json`, `stat-card`), без стилей конкретных страниц.
 - `pages/<domain>/index.tsx` — один маршрут = один именованный экспорт `XxxPage`;
-  только композиция UI, локальный UI-state фильтров/модалок, вызовы API-клиентов и
-  query/mutation хуков. Не импортировать другие страницы.
+  только композиция UI, локальный UI-state фильтров, вызовы API-клиентов и общих хуков.
+  Колонки таблиц выносятся в `pages/<domain>/columns.tsx` и не содержат запросов.
+  Не импортировать другие страницы.
 - `widgets/` — крупные переиспользуемые блоки каркаса (`app-layout`: меню, шапка,
   refresh/logout); не содержит логики конкретных доменов.
-- `features/` — создавать под пользовательские сценарии по мере роста (формы действий,
-  CRUD-модалки), чтобы `pages` оставались тонкими.
+- `features/` — пользовательские сценарии: модальные формы CRUD (`<domain>-form`),
+  принимают `open`, `editing`, `form`, `loading`, `onCancel`, `onSubmit`; запросы и
+  мутации остаются в `pages`.
 - `entities/` — доменные модели/сторы: `entities/session/model.ts` — Zustand `persist`
-  (user + токены), helpers `setSession/clearSession/getAccessToken/getRefreshToken`.
+  (user + токены), helpers `setSession/clearSession/getAccessToken/getRefreshToken` и
+  `usePermissions()` → `{ role, isAdmin, canWrite }` (`admin`/`manager` — запись, `admin` —
+  удаление). При загрузке модуль регистрирует сессию в `shared/api/session-bridge.ts`.
 - `shared/api/http.ts` — единственный axios-клиент с интерсепторами; `shared/api/endpoints.ts` —
   все запросы, сгруппированные по доменам, и распаковка ответов backend. Компоненты
-  и страницы не импортируют axios напрямую.
-- `shared/lib/utils.ts` — чистые функции без React/состояния; `shared/config/env.ts` —
-  константы окружения и ключи localStorage; `shared/types/` — типы без логики;
-  `shared/ui/` — небольшие презентационные компоненты без запросов.
+  и страницы не импортируют axios напрямую. `shared/api/session-bridge.ts` инвертирует
+  зависимость `http` от сессии (shared не импортирует entities).
+- `shared/lib/utils.ts` — чистые функции без React/состояния; `shared/lib/dictionaries.ts` —
+  справочники опций/статусов/цветов и правила переходов статусов заказов; `shared/config/env.ts` —
+  константы окружения и ключи localStorage; `shared/types/` — типы без логики.
+- `shared/ui/` — презентационные компоненты без запросов (barrel-экспорт из `@/shared/ui`):
+  `PageHeader`, `DataTable` (Card + Table + серверная пагинация), `FilterBar`,
+  `FormModal` (Modal + Form + destroyOnHidden), `SortControls`, `JsonPreview`, `JsonDrawer`,
+  `StatusTag`, `BooleanTag`, `AccessDenied`, `StatCard`, `AuthShell`.
+- `shared/hooks/` — общие хуки состояния/запросов (barrel из `@/shared/hooks`):
+  `useTableState` (page/limit/sort/order + сброс страницы при смене сортировки),
+  `useEditorModal` (Form + open/editing/openCreate/openEdit/closeAfterSave),
+  `useDetailDrawer` (загрузка детали по id или локальная запись через `show`),
+  `useApiMutation` (success/error через `App.useApp().message` + инвалидация query-ключей),
+  `useDebouncedValue` (поиск с задержкой 300 мс).
 - Тесты лежат рядом с кодом: `*.spec.ts` / `*.spec.tsx` (см. раздел «Тесты»).
 
 Когда проект растёт, новые сущности выносим в `entities/<name>` (типы, api-хуки, model),
-действия — в `features/<name>`, а `pages/*` оставляем тонкими.
+действия — в `features/<name>`, а `pages/*` оставляем тонкими. Повторяющуюся логику
+таблиц/форм/мутаций сначала ищем в `shared/hooks` и `shared/ui`.
 
 ## Дизайн и UI-правила
 
@@ -91,14 +111,17 @@ src/
 - Никаких «своих» цветов/шрифтов: используем `theme.useToken()`, классы из `app/styles/index.css`
   (`page-header`, `page-card`, `toolbar`, `kv`, `pre-json`, `stat-card`).
 - Каждая страница начинается с `<PageHeader title subtitle extra />`.
-- Контент — в `<Card className="page-card">`, отступы `mb-16` / `mb-24`.
-- Таблицы: `rowKey="id"`, `loading`, `scroll={{ x }}`, серверная пагинация
-  (`pagination.current/pageSize/total/onChange`), кнопки действий `size="small"`.
-- Формы: `Form layout="vertical"`, модалки `destroyOnHidden` (AntD 6! не `destroyOnClose`),
-  ошибки — `App.useApp().message.error(getErrorMessage(e))`.
-- Роли: `useSessionStore(s => s.user?.role)`. `admin`/`manager` — запись, `admin` — удаление
-  (сверяться с backend-контроллерами).
-- Для отладки API на страницах есть Drawer с `<pre className="pre-json">` сырого JSON-ответа.
+- Контент — в `<Card className="page-card">`, отступы `mb-16` / `mb-24`; списки —
+  через `<DataTable>` (уже внутри Card + Table).
+- Таблицы: `rowKey="id"`, `loading`, `scrollX`, серверная пагинация через
+  `useTableState()` + `<DataTable pagination={{ ...table.pagination, total }} />`,
+  кнопки действий `size="small"`.
+- Формы: `Form layout="vertical"`, модалки через `<FormModal>` (`destroyOnHidden` внутри;
+  AntD 6! не `destroyOnClose`), ошибки — через `useApiMutation` (внутри
+  `App.useApp().message.error(getErrorMessage(e))`).
+- Фильтры — в `<FilterBar>` + `<SortControls>`; справочники и цвета тегов — из
+  `shared/lib/dictionaries.ts`, роли — через `usePermissions()` и `AccessDenied`.
+- Для отладки API на страницах есть Drawer с сырым JSON (`<JsonDrawer>` / `<JsonPreview>`).
 
 ## Работа с API
 
@@ -111,7 +134,8 @@ src/
   Для показа использовать `getErrorMessage(error)` из `shared/lib/utils.ts`.
 - Ключи TanStack Query: `['<resource>', params]` (например `['products', version, params]`),
   для дашборда — `['products', 'dashboard']`. После мутаций инвалидировать префиксом:
-  `queryClient.invalidateQueries({ queryKey: ['products'] })`.
+  `queryClient.invalidateQueries({ queryKey: ['products'] })` — в `useApiMutation`
+  это делается через `invalidateKeys: [['products']]`.
 
 ### Форматы ответов backend (важно!)
 
@@ -148,8 +172,9 @@ src/
 
 1. Добавить типы DTO и response в `shared/types/api.ts` (или доменный тип в `shared/types/index.ts`).
 2. Добавить функцию в `shared/api/endpoints.ts` (правильная обёртка ответа!).
-3. Добавить/расширить страницу в `pages/<domain>/index.tsx` (PageHeader, фильтры, таблица,
-   модалка, Drawer с JSON).
+3. Добавить/расширить страницу в `pages/<domain>/index.tsx` (PageHeader, FilterBar,
+   DataTable + колонки в `columns.tsx`, форма в `features/<domain>-form`, JsonDrawer);
+   переиспользовать `shared/hooks` и `shared/ui`.
 4. Пункт меню и маршрут — `widgets/app-layout/index.tsx` и `app/router/index.tsx` (lazy + Suspense).
 5. Проверить `npm run lint`, `npm test`, `npm run build` (или корневые `npm run lint`,
    `npm test`, `npm run build`); при необходимости — `npm run test:cov`.
@@ -167,7 +192,8 @@ src/
   (`http.defaults.adapter`/`rawHttp.defaults.adapter`), а не реальные запросы; после
   тестов очищать сессию (`clearSession()`).
 - Что уже покрыто:
-  - `shared/lib/utils.spec.ts` — `getErrorMessage`, `formatDate`, `formatMoney`;
+  - `shared/lib/utils.spec.ts` — `getErrorMessage`, `formatDate`, `formatMoney`,
+    `toDateRangeParams`;
   - `entities/session/model.spec.ts` — Zustand-сессия, persist, helpers, очистка токенов;
   - `shared/api/http.spec.ts` — Bearer-заголовок, 401 → refresh → retry, single-flight
     refresh для параллельных запросов, очистка сессии при ошибке refresh, запрет
@@ -175,8 +201,12 @@ src/
   - `shared/api/endpoints.spec.ts` — контракт распаковки ответов всех доменов
     (v1/v2 products, `{ data }`, `{ items, meta }`, сырые сущности CRM, multipart image,
     version-neutral system endpoints);
+  - `shared/hooks/useTableState.spec.ts` — пагинация и сброс страницы при сортировке;
+  - `shared/hooks/useDebouncedValue.spec.ts` — задержка и отбрасывание устаревших значений;
+  - `shared/hooks/useApiMutation.spec.tsx` — success/error сообщения, onSuccess, инвалидация;
   - `app/router/guards.spec.tsx` — `ProtectedRoute` и `PublicOnlyRoute`;
   - `shared/ui/PageHeader.spec.tsx` — заголовок/подзаголовок/extra;
+  - `shared/ui/JsonPreview.spec.tsx` — форматированный JSON и ошибка backend;
   - `pages/login/index.spec.tsx` — успешный вход (сессия + редирект) и ошибка входа.
 - При добавлении новой логики (utils, guard, interceptor, endpoint, сложная форма/страница)
   добавлять сфокусированный тест в том же слое.

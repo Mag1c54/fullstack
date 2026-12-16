@@ -72,9 +72,11 @@ npm run dev              # http://localhost:5173, прокси /api и /health -
     │   ├── pages/           страницы-маршруты: login, register, dashboard, products, orders,
     │   │                    users, departments, employees, tasks, audit, profile, health
     │   ├── widgets/         крупные блоки: app-layout (Sider/Header/Content)
-    │   ├── features/        пользовательские действия (создаётся по мере роста)
-    │   ├── entities/        доменные модели/состояние: session (Zustand)
-    │   ├── shared/          api (http, endpoints), config, lib, types, ui
+    │   ├── features/        CRUD-модалки форм по доменам (product/order/user/...)
+    │   ├── entities/        доменные модели/состояние: session (Zustand, usePermissions)
+    │   ├── shared/          api (http, endpoints, session-bridge), config, lib,
+    │   │                    types, ui (DataTable/FilterBar/FormModal/...),
+    │   │                    hooks (useTableState/useEditorModal/useApiMutation/...)
     │   └── test/            setup для Vitest + Testing Library
     ├── vitest.config.ts     jsdom + alias @ + setup
     └── AGENTS.md, SKILL.md, README.md
@@ -154,20 +156,29 @@ npm run dev              # http://localhost:5173, прокси /api и /health -
 - `src/app/` — только инициализация: `providers` (QueryClient, AntD ConfigProvider/App),
   `router` (lazy routes + `guards`), глобальные `styles`. Бизнес-логики и запросов здесь нет.
 - `src/pages/<page>/index.tsx` — страница-маршрут с именованным экспортом `XxxPage`.
-  Тонкая композиция: `PageHeader`, `Card.page-card`, фильтры, таблица, модалки/drawer.
-  Все страницы подключаются лениво в `app/router/index.tsx`.
+  Тонкая композиция: `PageHeader`, `FilterBar`, `DataTable` (+ колонки в `columns.tsx`),
+  модалки в `features/<domain>-form`, `JsonDrawer`. Все страницы подключаются лениво
+  в `app/router/index.tsx`.
 - `src/widgets/` — крупные самостоятельные блоки (сейчас `app-layout`): навигация, меню,
   выход/refresh токена, отображение роли.
-- `src/features/` — пользовательские сценарии (формы/модалки действий) при росте проекта;
-  `pages` остаются тонкими.
+- `src/features/` — пользовательские сценарии: модальные формы CRUD (`product-form`,
+  `order-form`, `user-form`, `employee-form`, `task-form`, `department-form`); запросы и
+  мутации остаются в `pages`.
 - `src/entities/` — доменные модели/состояние: `session` (Zustand store с persist:
-  `setSession`, `setUser`, `clear`, helpers для токенов).
+  `setSession`, `setUser`, `clear`, helpers для токенов, `usePermissions()`).
 - `src/shared/api/` — единственное место сетевых вызовов: `http.ts` (axios, Bearer,
-  авто-refresh на 401, single-flight refresh, `rawHttp` для refresh) и `endpoints.ts`
-  (все методы по доменам, правильная распаковка ответов). Компоненты не вызывают axios напрямую.
-- `src/shared/config/`, `lib/`, `types/`, `ui/` — env-константы, чистые функции
-  (`getErrorMessage`, `formatDate`, `formatMoney`), типы DTO/домена, переиспользуемые
-  UI-примитивы (`PageHeader`).
+  авто-refresh на 401, single-flight refresh, `rawHttp` для refresh), `endpoints.ts`
+  (все методы по доменам, правильная распаковка ответов) и `session-bridge.ts`
+  (инверсия зависимости http от entities/session). Компоненты не вызывают axios напрямую.
+- `src/shared/hooks/` — общие хуки: `useTableState` (пагинация/сортировка), `useEditorModal`
+  (состояние CRUD-модалки + Form), `useDetailDrawer`, `useApiMutation` (сообщения
+  success/error + инвалидация query-ключей), `useDebouncedValue` (поиск).
+- `src/shared/ui/` — переиспользуемые презентационные компоненты: `PageHeader`, `DataTable`,
+  `FilterBar`, `FormModal`, `SortControls`, `JsonPreview`, `JsonDrawer`, `StatusTag`,
+  `BooleanTag`, `AccessDenied`, `StatCard`, `AuthShell`.
+- `src/shared/config/`, `lib/`, `types/` — env-константы, чистые функции
+  (`getErrorMessage`, `formatDate`, `formatMoney`, `toDateRangeParams`) и справочники
+  (`dictionaries.ts`: опции/статусы/цвета), типы DTO/домена.
 - Серверные данные — только TanStack Query, клиентское состояние/сессия — Zustand.
   Ключи запросов `['<resource>', params]`, после мутаций инвалидировать префикс.
 - UI — только Ant Design 6 и токены темы; каждая страница начинается с `PageHeader`,

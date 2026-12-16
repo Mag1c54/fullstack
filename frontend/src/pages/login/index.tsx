@@ -1,66 +1,63 @@
-﻿import { useState } from 'react';
-import { App, Button, Card, Form, Input, Modal, Typography } from 'antd';
-import { Link, useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
-import { authApi } from '@/shared/api/endpoints';
-import { setSession } from '@/entities/session/model';
-import { getErrorMessage } from '@/shared/lib/utils';
-import type { LoginPayload } from '@/shared/types/api';
+﻿import { useState } from 'react'
+import { Button, Form, Input, Modal, Typography } from 'antd'
+import { Link, useNavigate } from 'react-router-dom'
+import { authApi } from '@/shared/api/endpoints'
+import { setSession } from '@/entities/session/model'
+import { useApiMutation } from '@/shared/hooks'
+import { AuthShell } from '@/shared/ui'
+import type { LoginPayload } from '@/shared/types/api'
 
-type ForgotForm = { email: string };
-type ResetForm = { email: string; code: string; newPassword: string };
+type ForgotForm = { email: string }
+type ResetForm = { email: string; code: string; newPassword: string }
 
 export function LoginPage() {
-  const { message } = App.useApp();
-  const navigate = useNavigate();
-  const [form] = Form.useForm<LoginPayload>();
-  const [forgotOpen, setForgotOpen] = useState(false);
-  const [resetOpen, setResetOpen] = useState(false);
-  const [devCode, setDevCode] = useState<string | null>(null);
-  const [forgotForm] = Form.useForm<ForgotForm>();
-  const [resetForm] = Form.useForm<ResetForm>();
+  const navigate = useNavigate()
+  const [form] = Form.useForm<LoginPayload>()
+  const [forgotOpen, setForgotOpen] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
+  const [devCode, setDevCode] = useState<string | null>(null)
+  const [forgotForm] = Form.useForm<ForgotForm>()
+  const [resetForm] = Form.useForm<ResetForm>()
 
-  const loginMutation = useMutation({
+  const loginMutation = useApiMutation({
     mutationFn: authApi.login,
+    successMessage: 'Logged in',
     onSuccess: (data) => {
-      setSession({ user: data.user, accessToken: data.accessToken, refreshToken: data.refreshToken });
-      message.success('Logged in');
-      navigate('/dashboard', { replace: true });
+      setSession({ user: data.user, accessToken: data.accessToken, refreshToken: data.refreshToken })
+      navigate('/dashboard', { replace: true })
     },
-    onError: (e) => message.error(getErrorMessage(e)),
-  });
+  })
 
-  const forgotMutation = useMutation({
+  const forgotMutation = useApiMutation({
     mutationFn: authApi.forgotPassword,
+    successMessage: 'Reset code generated',
     onSuccess: (data, variables) => {
-      const code = data.code ?? data.devCode ?? null;
-      setDevCode(code);
-      resetForm.setFieldsValue({ email: variables.email, code: code ?? '' });
-      message.success('Reset code generated');
+      const code = data.code ?? data.devCode ?? null
+      setDevCode(code)
+      resetForm.setFieldsValue({ email: variables.email, code: code ?? '' })
     },
-    onError: (e) => message.error(getErrorMessage(e)),
-  });
+  })
 
-  const resetMutation = useMutation({
+  const resetMutation = useApiMutation({
     mutationFn: authApi.resetPassword,
+    successMessage: 'Password reset. You can sign in now.',
     onSuccess: () => {
-      message.success('Password reset. You can sign in now.');
-      setResetOpen(false);
-      setDevCode(null);
-      forgotForm.resetFields();
-      resetForm.resetFields();
+      setResetOpen(false)
+      setDevCode(null)
+      forgotForm.resetFields()
+      resetForm.resetFields()
     },
-    onError: (e) => message.error(getErrorMessage(e)),
-  });
+  })
 
   return (
-    <div className="auth-shell">
-      <Card className="auth-card">
-        <div className="auth-brand">
-          <h1>Sign in</h1>
-          <p>Access the API test console</p>
-        </div>
-        <Form<LoginPayload> form={form} layout="vertical" onFinish={(v) => loginMutation.mutate(v)} initialValues={{ email: 'admin@example.com', password: 'Admin123!' }}>
+    <>
+      <AuthShell title="Sign in" subtitle="Access the API test console">
+        <Form<LoginPayload>
+          form={form}
+          layout="vertical"
+          onFinish={(v) => loginMutation.mutate(v)}
+          initialValues={{ email: 'admin@example.com', password: 'Admin123!' }}
+        >
           <Form.Item name="email" label="Email" rules={[{ required: true }, { type: 'email' }]}>
             <Input placeholder="admin@example.com" autoComplete="email" />
           </Form.Item>
@@ -82,7 +79,7 @@ export function LoginPage() {
         <Typography.Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0, fontSize: 12 }}>
           Seeded: admin@example.com / Admin123! · manager@example.com / Manager123! · user@example.com / User123!
         </Typography.Paragraph>
-      </Card>
+      </AuthShell>
 
       <Modal
         title="Forgot password"
@@ -106,20 +103,17 @@ export function LoginPage() {
         )}
         <Button
           type="link"
-          onClick={() => { setForgotOpen(false); setResetOpen(true); }}
+          onClick={() => {
+            setForgotOpen(false)
+            setResetOpen(true)
+          }}
           style={{ paddingLeft: 0, marginTop: 8 }}
         >
           I already have a code
         </Button>
       </Modal>
 
-      <Modal
-        title="Reset password"
-        open={resetOpen}
-        onCancel={() => setResetOpen(false)}
-        footer={null}
-        destroyOnHidden
-      >
+      <Modal title="Reset password" open={resetOpen} onCancel={() => setResetOpen(false)} footer={null} destroyOnHidden>
         <Form form={resetForm} layout="vertical" onFinish={(v) => resetMutation.mutate(v)}>
           <Form.Item name="email" label="Email" rules={[{ required: true }, { type: 'email' }]}>
             <Input />
@@ -127,7 +121,12 @@ export function LoginPage() {
           <Form.Item name="code" label="Reset code" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="newPassword" label="New password" rules={[{ required: true, min: 8 }]} extra="Min 8 chars with uppercase, lowercase and a digit.">
+          <Form.Item
+            name="newPassword"
+            label="New password"
+            rules={[{ required: true, min: 8 }]}
+            extra="Min 8 chars with uppercase, lowercase and a digit."
+          >
             <Input.Password autoComplete="new-password" />
           </Form.Item>
           <Button type="primary" htmlType="submit" block loading={resetMutation.isPending}>
@@ -135,6 +134,6 @@ export function LoginPage() {
           </Button>
         </Form>
       </Modal>
-    </div>
-  );
+    </>
+  )
 }

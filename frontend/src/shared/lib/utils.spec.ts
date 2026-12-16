@@ -1,5 +1,6 @@
+import dayjs from 'dayjs'
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatMoney, getErrorMessage } from './utils'
+import { formatDate, formatMoney, getErrorMessage, toDateRangeParams } from './utils'
 
 describe('getErrorMessage', () => {
   it('returns plain string errors as-is', () => {
@@ -71,5 +72,22 @@ describe('formatMoney', () => {
 
   it('returns the original string when the value is not numeric', () => {
     expect(formatMoney('free')).toBe('free')
+  })
+})
+
+describe('toDateRangeParams', () => {
+  it('returns undefined bounds when the range is empty', () => {
+    expect(toDateRangeParams(null)).toEqual({ dateFrom: undefined, dateTo: undefined })
+    expect(toDateRangeParams([null, null])).toEqual({ dateFrom: undefined, dateTo: undefined })
+  })
+
+  it('expands the range to full days in ISO format', () => {
+    const from = dayjs('2026-01-15T12:30:00')
+    const to = dayjs('2026-01-16T08:00:00')
+
+    expect(toDateRangeParams([from, to])).toEqual({
+      dateFrom: from.startOf('day').toISOString(),
+      dateTo: to.endOf('day').toISOString(),
+    })
   })
 })

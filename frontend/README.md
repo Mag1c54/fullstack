@@ -48,18 +48,19 @@ VITE_API_URL=http://localhost:3000/api
 ```text
 src/
   app/      # providers, router (+ guards), styles
-  pages/    # страницы-маршруты (lazy), тонкая композиция UI
+  pages/    # страницы-маршруты (lazy), тонкая композиция UI + columns.tsx
   widgets/  # app-layout
-  features/ # пользовательские действия (по мере роста)
-  entities/ # session (Zustand + persist)
-  shared/   # api (http, endpoints), config, lib, types, ui
+  features/ # CRUD-модалки форм по доменам
+  entities/ # session (Zustand + persist, usePermissions)
+  shared/   # api (http, endpoints, session-bridge), config, lib (utils, dictionaries),
+            # types, ui (DataTable, FilterBar, FormModal, ...), hooks (useTableState, ...)
   test/     # setup для Vitest + Testing Library
 ```
 
 Правила импортов: `app → pages → widgets → features → entities → shared`. Все запросы —
 через `shared/api/endpoints.ts` и `shared/api/http.ts`; серверное состояние — TanStack Query,
-сессия — Zustand; UI — Ant Design 6, `PageHeader` + `page-card`. Тесты — `*.spec.ts(x)` рядом
-с кодом.
+сессия — Zustand; UI — Ant Design 6, общие примитивы из `shared/ui` и хуки из
+`shared/hooks`. Тесты — `*.spec.ts(x)` рядом с кодом.
 
 ## Скрипты
 
