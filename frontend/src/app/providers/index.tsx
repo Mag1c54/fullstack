@@ -1,0 +1,44 @@
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
+import { App as AntApp, ConfigProvider, theme } from 'antd';
+import type { PropsWithChildren } from 'react';
+import { useState } from 'react';
+
+export function AppProviders({ children }: PropsWithChildren) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: 1,
+            refetchOnWindowFocus: false,
+            staleTime: 15_000,
+          },
+        },
+      }),
+  );
+
+  return (
+    <ConfigProvider
+      theme={{
+        algorithm: theme.defaultAlgorithm,
+        token: {
+          colorPrimary: '#1677ff',
+          borderRadius: 8,
+          fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        },
+        components: {
+          Layout: { siderBg: '#0f172a', headerBg: '#ffffff' },
+          Menu: { darkItemBg: '#0f172a' },
+        },
+      }}
+    >
+      <AntApp>
+        <QueryClientProvider client={queryClient}>
+          {children}
+          <ReactQueryDevtools initialIsOpen={false} />
+        </QueryClientProvider>
+      </AntApp>
+    </ConfigProvider>
+  );
+}

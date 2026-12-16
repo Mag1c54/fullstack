@@ -1,0 +1,48 @@
+﻿import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { TOKEN_KEYS } from '@/shared/config/env';
+import type { User } from '@/shared/types';
+
+interface SessionState {
+  user: User | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  setSession: (payload: { user: User; accessToken: string; refreshToken: string }) => void;
+  setUser: (user: User | null) => void;
+  clear: () => void;
+}
+
+export const useSessionStore = create<SessionState>()(
+  persist(
+    (set) => ({
+      user: null,
+      accessToken: null,
+      refreshToken: null,
+      setSession: ({ user, accessToken, refreshToken }) => {
+        localStorage.setItem(TOKEN_KEYS.access, accessToken);
+        localStorage.setItem(TOKEN_KEYS.refresh, refreshToken);
+        set({ user, accessToken, refreshToken });
+      },
+      setUser: (user) => set({ user }),
+      clear: () => {
+        localStorage.removeItem(TOKEN_KEYS.access);
+        localStorage.removeItem(TOKEN_KEYS.refresh);
+        set({ user: null, accessToken: null, refreshToken: null });
+      },
+    }),
+    {
+      name: 'session-storage',
+      partialize: (s) => ({
+        user: s.user,
+        accessToken: s.accessToken,
+        refreshToken: s.refreshToken,
+      }),
+    },
+  ),
+);
+
+export const getAccessToken = () => useSessionStore.getState().accessToken;
+export const getRefreshToken = () => useSessionStore.getState().refreshToken;
+export const clearSession = () => useSessionStore.getState().clear();
+export const setSession = (p: { user: User; accessToken: string; refreshToken: string }) =>
+  useSessionStore.getState().setSession(p);
