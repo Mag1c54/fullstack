@@ -4,10 +4,10 @@
 пакета с общими проверками и git-хуками.
 
 - `backend/` — NestJS 12 API: PostgreSQL + TypeORM, JWT auth/refresh, роли, товары v1/v2,
-  заказы с транзакциями, CRM (departments/employees/tasks), Redis, S3, очереди BullMQ,
-  аудит, Swagger, unit и e2e тесты.
+  заказы с транзакциями, CRM (departments/employees/tasks), real-time чат (Socket.IO),
+  Redis, S3, очереди BullMQ, аудит, Swagger, unit и e2e тесты.
 - `frontend/` — React 19 + Vite 8 + TypeScript админка/консоль проверки API по FSD:
-  Ant Design 6, TanStack Query, Zustand, Axios, Vitest + Testing Library.
+  Ant Design 6, TanStack Query, Zustand, Axios, Socket.IO client, Vitest + Testing Library.
 
 ## Быстрый старт
 
@@ -26,7 +26,7 @@ npm run start:dev        # http://localhost:3000/api/docs
 # frontend (в отдельном терминале)
 cd frontend
 npm install
-npm run dev              # http://localhost:5173, прокси /api и /health -> :3000
+npm run dev              # http://localhost:5173, прокси /api, /health, /socket.io -> :3000
 ```
 
 Демо-аккаунты и контракт API описаны в [`frontend/README.md`](./frontend/README.md),
@@ -57,6 +57,7 @@ npm run dev              # http://localhost:5173, прокси /api и /health -
 │   │   ├── departments/     подразделения (CRUD, Redis-кэш)
 │   │   ├── employees/       сотрудники, изображения в S3
 │   │   ├── tasks/           задачи и назначение сотрудникам, очередь/события
+│   │   ├── chat/            чат: REST-история/создание сообщений и Socket.IO gateway
 │   │   ├── audit/           запись и чтение audit log
 │   │   ├── notifications/   BullMQ workers и обработчики событий задач
 │   │   ├── redis/           Redis module/service
@@ -70,11 +71,11 @@ npm run dev              # http://localhost:5173, прокси /api и /health -
     ├── src/
     │   ├── app/             providers (QueryClient/AntD), router (lazy routes/guards), styles
     │   ├── pages/           страницы-маршруты: login, register, dashboard, products, orders,
-    │   │                    users, departments, employees, tasks, audit, profile, health
+    │   │                    users, departments, employees, tasks, chat, audit, profile, health
     │   ├── widgets/         крупные блоки: app-layout (Sider/Header/Content)
     │   ├── features/        CRUD-модалки форм по доменам (product/order/user/...)
     │   ├── entities/        доменные модели/состояние: session (Zustand, usePermissions)
-    │   ├── shared/          api (http, endpoints, session-bridge), config, lib,
+    │   ├── shared/          api (http, endpoints, chat-socket, session-bridge), config, lib,
     │   │                    types, ui (DataTable/FilterBar/FormModal/...),
     │   │                    hooks (useTableState/useEditorModal/useApiMutation/...)
     │   └── test/            setup для Vitest + Testing Library
@@ -109,7 +110,7 @@ npm run dev              # http://localhost:5173, прокси /api и /health -
   `chore`, `revert`.
 - `scope` обязателен, в нижнем регистре: `backend`, `frontend`, `api`, `auth`, `users`,
   `products`, `orders`, `audit`, `health`, `crm`, `departments`, `employees`, `tasks`,
-  `redis`, `storage`, `notifications`, `husky`, `deps`, `docs`.
+  `chat`, `redis`, `storage`, `notifications`, `husky`, `deps`, `docs`.
 - `summary`: коротко и по делу, в нижнем регистре (без `Sentence case`/`PascalCase`),
   без точки в конце; заголовок до 100 символов.
 - Тело коммита (при необходимости) — через пустую строку: зачем и что изменилось,
@@ -135,6 +136,12 @@ npm run dev              # http://localhost:5173, прокси /api и /health -
 - `src/departments/`, `src/employees/`, `src/tasks/` — CRM-домены; item-эндпоинты отдают
   сырые сущности (без `{ data }`), списки — `{ items, meta }`. Загрузка изображения
   сотрудника — multipart с полем `image` (jpeg/png/webp/gif ≤ 5 MB).
+- `src/chat/` — real-time чат: сущность `ChatMessage` (`chat_messages`), REST
+  `GET/POST /api/v1/chat/messages` в формате `{ data, meta }` / `{ data }` и Socket.IO
+  gateway (`/chat`, path `/socket.io`). Handshake проверяет JWT access token и активность
+  пользователя; при истечении токена сокет отключается, отправка перепроверяет пользователя.
+  События: `message:send` (ack), `message:new`, `presence:online`, `typing`/`typing:update`.
+  CORS сокетов задаётся `ConfiguredSocketIoAdapter` из `src/common/adapters/`.
 - `src/audit/` — запись важных событий; ошибки аудита не должны ломать бизнес-операцию.
 - `src/redis/`, `src/storage/`, `src/notifications/` — инфраструктурные интеграции:
   Redis-кэш доменов, S3-совместимое хранилище, BullMQ-очереди и события задач.
@@ -168,8 +175,10 @@ npm run dev              # http://localhost:5173, прокси /api и /health -
   `setSession`, `setUser`, `clear`, helpers для токенов, `usePermissions()`).
 - `src/shared/api/` — единственное место сетевых вызовов: `http.ts` (axios, Bearer,
   авто-refresh на 401, single-flight refresh, `rawHttp` для refresh), `endpoints.ts`
-  (все методы по доменам, правильная распаковка ответов) и `session-bridge.ts`
-  (инверсия зависимости http от entities/session). Компоненты не вызывают axios напрямую.
+  (все методы по доменам, правильная распаковка ответов), `chat-socket.ts` (Socket.IO
+  `/chat`: auth callback с актуальным токеном, refresh+reconnect, `sendChatMessage`) и
+  `session-bridge.ts` (инверсия зависимости http от entities/session). Компоненты не
+  вызывают axios напрямую.
 - `src/shared/hooks/` — общие хуки: `useTableState` (пагинация/сортировка), `useEditorModal`
   (состояние CRUD-модалки + Form), `useDetailDrawer`, `useApiMutation` (сообщения
   success/error + инвалидация query-ключей), `useDebouncedValue` (поиск).
