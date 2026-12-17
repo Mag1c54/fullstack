@@ -1,0 +1,2 @@
+export const MAX_CHAT_MESSAGE_LENGTH = 2000;
+export const CHAT_TYPING_TIMEOUT_MS = 4000;

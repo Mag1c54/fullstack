@@ -2,7 +2,10 @@
 import type { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
-export function setupSwagger(app: INestApplication, configService: ConfigService): void {
+export function setupSwagger(
+  app: INestApplication,
+  configService: ConfigService,
+): void {
   const docsPath = configService.getOrThrow<string>('app.apiDocsPath');
 
   const config = new DocumentBuilder()
@@ -21,15 +24,24 @@ export function setupSwagger(app: INestApplication, configService: ConfigService
     )
     .setVersion('1.0.0')
     .addBearerAuth(
-      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'JWT access token' },
+      {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description: 'JWT access token',
+      },
       'bearer',
     )
     .addTag('System', 'Service metadata and health')
-    .addTag('Authentication', 'Registration, login, refresh/logout and password reset')
+    .addTag(
+      'Authentication',
+      'Registration, login, refresh/logout and password reset',
+    )
     .addTag('Users', 'User management and role administration')
     .addTag('Employees', 'Employees with Redis cache and S3 image uploads')
     .addTag('Departments', 'Departments with Redis cache')
     .addTag('Tasks', 'Tasks with BullMQ jobs and Pub/Sub events')
+    .addTag('Chat', 'Persisted real-time chat messages and Socket.IO events')
     .addTag('Products v1', 'Product catalogue, original response shape')
     .addTag('Products v2', 'Product catalogue, v2 response shape')
     .addTag('Orders', 'Order creation, listing and status transitions')
@@ -39,6 +51,9 @@ export function setupSwagger(app: INestApplication, configService: ConfigService
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup(docsPath, app, document, {
     jsonDocumentUrl: `${docsPath}-json`,
-    swaggerOptions: { persistAuthorization: true, displayRequestDuration: true },
+    swaggerOptions: {
+      persistAuthorization: true,
+      displayRequestDuration: true,
+    },
   });
 }

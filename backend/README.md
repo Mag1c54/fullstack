@@ -1,8 +1,9 @@
 # Fullstack API (NestJS + PostgreSQL)
 
-REST API for a small e-commerce domain (users, products, orders, audit logs) with JWT
-authentication, role-based access control, API versioning, pagination/filtering/sorting/search,
-transactional writes, structured logging, a unified error format and OpenAPI documentation.
+REST API for a small e-commerce domain (users, products, orders, audit logs) plus a
+real-time chat over Socket.IO, with JWT authentication, role-based access control, API
+versioning, pagination/filtering/sorting/search, transactional writes, structured logging,
+a unified error format and OpenAPI documentation.
 
 ## Stack
 
@@ -10,7 +11,8 @@ transactional writes, structured logging, a unified error format and OpenAPI doc
 - PostgreSQL 16 + TypeORM 1.x
 - `@nestjs/jwt`, `bcryptjs`, `class-validator`, `class-transformer`
 - `@nestjs/swagger` (OpenAPI 3), `helmet`, `@nestjs/throttler`
-- Vitest + Supertest for unit and e2e tests
+- `@nestjs/websockets` + Socket.IO (`/chat` namespace, JWT handshake auth)
+- Vitest + Supertest + `socket.io-client` for unit and e2e tests
 
 ## Getting started
 
@@ -85,6 +87,7 @@ src/
     dto/                   shared pagination/sorting DTOs
     filters/               unified exception filter
     guards/                JwtAuthGuard, RolesGuard
+    adapters/              Socket.IO adapter with the shared CORS allowlist
     interfaces/            authenticated request/user types
     middleware/            request id + access logging
     security/              bcrypt password service (+ unit spec)
@@ -96,6 +99,7 @@ src/
   departments/             departments CRUD with Redis cache invalidation
   employees/               employees CRUD, S3 image upload/delete
   tasks/                   tasks CRUD, assignment, cache, queue events
+  chat/                    persisted chat messages, REST history and Socket.IO gateway
   audit/                   persisted audit log and admin read endpoint
   notifications/           BullMQ queues/processors and task event handlers
   redis/                   Redis module, service and constants (cache, rate limits, locks)
@@ -120,12 +124,13 @@ Folder rules:
 - **`src/database/seeds/`** — idempotent seed data and standalone CLI runner.
 - **`test/`** — e2e specs (`*.e2e-spec.ts`) and helpers only; dedicated database ending in
   `_test`, schema built once and tables truncated before each spec file.
-- **API response contracts** — `users`/`products v1`/`orders`/`audit-logs` use `{ data, meta }`
-  for lists and `{ data }` for items; `products v2` uses `{ items, pagination }` / `{ item }`;
-  `departments`/`employees`/`tasks` return `{ items, meta }` for lists and raw entities for
-  items; employee image upload is multipart with field `image`. Any change here must be
-  synced with `frontend/src/shared/types/api.ts`, `frontend/src/shared/api/endpoints.ts`,
-  the affected pages, and both `SKILL.md` files.
+- **API response contracts** — `users`/`products v1`/`orders`/`audit-logs`/`chat/messages`
+  use `{ data, meta }` for lists and `{ data }` for items; `products v2` uses
+  `{ items, pagination }` / `{ item }`; `departments`/`employees`/`tasks` return
+  `{ items, meta }` for lists and raw entities for items; employee image upload is
+  multipart with field `image`. Any change here must be synced with
+  `frontend/src/shared/types/api.ts`, `frontend/src/shared/api/endpoints.ts`, the affected
+  pages, and both `SKILL.md` files.
 - **Tests** — new behavior gets focused tests: unit spec beside the code or e2e when API /
   DB / transaction behavior changes. Root git hooks live in `.husky/`: `pre-commit` runs
   lint-staged (Prettier + `oxlint` for touched projects), `pre-push` runs `npm test`.
@@ -214,6 +219,33 @@ Important events are persisted: registrations, logins (including failures), user
 product changes, order creation/status/cancellation and seeding. Audit writes never break
 the business operation.
 
+### Chat
+
+| Method | Path                    | Roles | Description                                               |
+| ------ | ----------------------- | ----- | --------------------------------------------------------- |
+| GET    | `/api/v1/chat/messages` | Any   | Paginated persisted messages, newest first, with authors  |
+| POST   | `/api/v1/chat/messages` | Any   | Create a message (trimmed, 1–2000 chars) and broadcast it |
+
+REST responses use `{ data, meta }` for the list and `{ data }` for creation.
+
+Real-time transport uses Socket.IO on namespace `/chat` (path `/socket.io`) with the JWT
+access token passed in the handshake `auth.token` (or an `Authorization: Bearer` header).
+Connections are rejected for missing/invalid/expired tokens and inactive users; an open
+socket is disconnected when its access token expires, and sends re-check that the user is
+still active.
+
+Events:
+
+- Client → server: `message:send` `{ content }` with ack
+  `{ ok: true, data: ChatMessage }` or `{ ok: false, error: string }`; `typing`
+  `{ isTyping: boolean }`.
+- Server → clients: `message:new` `{ data: ChatMessage }`, `presence:online`
+  `{ data: ChatUser[] }`, `typing:update` `{ data: { user: ChatUser, isTyping: boolean } }`,
+  where `ChatUser = { id, name, email, role }`.
+
+Messages are stored in `chat_messages`. Online presence/typing state is kept in memory per
+instance (the default Socket.IO adapter, no Redis adapter).
+
 ## Collection query parameters
 
 All list endpoints support:
@@ -278,7 +310,8 @@ stack is logged server-side.
 - Input validation with `whitelist` + `forbidNonWhitelisted` (unknown fields are rejected).
 - Passwords hashed with bcrypt (cost 10), never returned by the API.
 - JWT bearer authentication; users are reloaded per request so deactivation/role changes
-  apply immediately.
+  apply immediately. Socket.IO handshakes verify the JWT and reload the user as well;
+  expired-token sockets are disconnected and message sends re-check active status.
 - Role and ownership checks on restricted resources.
 - Helmet security headers and `x-powered-by` disabled.
 - Configurable CORS allowlist.
@@ -308,7 +341,8 @@ must not be pointed at the development database. Defaults can be overridden with
 Covered flows include registration/login, invalid tokens, role enforcement, user admin
 safeguards, product CRUD in v1/v2, filtering/search/sorting/pagination, order ownership,
 transactional stock rollback, cancellation, status transitions, audit events, CORS, error
-format and generated Swagger docs.
+format, generated Swagger docs, chat REST validation/pagination and Socket.IO auth,
+broadcasts, presence, typing, REST-to-socket broadcast and token-expiry disconnects.
 
 ## Observability
 

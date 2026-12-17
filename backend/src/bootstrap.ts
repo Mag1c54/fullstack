@@ -9,10 +9,14 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import helmet from 'helmet';
+import { ConfiguredSocketIoAdapter } from './common/adapters/socket-io.adapter.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { setupSwagger } from './config/swagger.config.js';
 
-function flattenValidationErrors(errors: ValidationError[], parent = ''): string[] {
+function flattenValidationErrors(
+  errors: ValidationError[],
+  parent = '',
+): string[] {
   const messages: string[] = [];
 
   for (const error of errors) {
@@ -38,17 +42,16 @@ export async function configureApp(
 ): Promise<void> {
   app.getHttpAdapter().getInstance().disable('x-powered-by');
 
+  const corsOrigins = configService.getOrThrow<string[]>('app.corsOrigins');
   app.use(helmet({ contentSecurityPolicy: false }));
   app.enableCors({
-    origin:
-      configService.getOrThrow<string[]>('app.corsOrigins').includes('*')
-        ? true
-        : configService.getOrThrow<string[]>('app.corsOrigins'),
+    origin: corsOrigins.includes('*') ? true : corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
     exposedHeaders: ['X-Request-Id'],
   });
+  app.useWebSocketAdapter(new ConfiguredSocketIoAdapter(app, corsOrigins));
 
   app.setGlobalPrefix('api', { exclude: ['', 'health'] });
 

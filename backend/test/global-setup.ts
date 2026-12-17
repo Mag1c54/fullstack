@@ -2,6 +2,7 @@ import './setup-env.js';
 import pg from 'pg';
 import { DataSource } from 'typeorm';
 import { AuditLog } from '../src/audit/audit-log.entity.js';
+import { ChatMessage } from '../src/chat/chat-message.entity.js';
 import { Department } from '../src/departments/department.entity.js';
 import { Employee } from '../src/employees/employee.entity.js';
 import { OrderItem } from '../src/orders/order-item.entity.js';
@@ -39,9 +40,10 @@ export default async function globalSetup(): Promise<void> {
 
   await client.connect();
   try {
-    const existing = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [
-      database,
-    ]);
+    const existing = await client.query(
+      'SELECT 1 FROM pg_database WHERE datname = $1',
+      [database],
+    );
 
     if (existing.rowCount === 0) {
       await client.query(`CREATE DATABASE "${database}"`);
@@ -58,7 +60,17 @@ export default async function globalSetup(): Promise<void> {
     username,
     password,
     database,
-    entities: [User, Product, Order, OrderItem, AuditLog, Department, Employee, Task],
+    entities: [
+      User,
+      Product,
+      Order,
+      OrderItem,
+      AuditLog,
+      Department,
+      Employee,
+      Task,
+      ChatMessage,
+    ],
     synchronize: true,
     dropSchema: true,
   });

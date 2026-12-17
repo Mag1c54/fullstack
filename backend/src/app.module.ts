@@ -13,6 +13,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ChatModule } from './chat/chat.module.js';
 import { RequestLoggingMiddleware } from './common/middleware/request-logging.middleware.js';
 import { configuration } from './config/configuration.js';
 import { validateEnvironment } from './config/env.validation.js';
@@ -85,7 +86,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       // TypeORM runs schema queries concurrently; tracing every `pg` call in
       // tests only adds noise (and pg deprecation warnings), so keep database
       // spans out of the test run.
-      outgoing: process.env.NODE_ENV === 'test' ? { database: false } : undefined,
+      outgoing:
+        process.env.NODE_ENV === 'test' ? { database: false } : undefined,
     }),
 
     AuditModule,
@@ -96,6 +98,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     DepartmentsModule,
     EmployeesModule,
     TasksModule,
+    ChatModule,
     SeedModule,
   ],
   controllers: [AppController, HealthController],
@@ -114,5 +117,3 @@ export class AppModule implements NestModule {
       .forRoutes({ path: '{*splat}', method: RequestMethod.ALL });
   }
 }
-
-
