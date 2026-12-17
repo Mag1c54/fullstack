@@ -2,10 +2,11 @@ import { AxiosHeaders } from 'axios'
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AuthResponse, User } from '@/shared/types'
-import type { Department, Employee, Order, Product, ProductV2, Task } from '@/shared/types/api'
+import type { ChatMessage, Department, Employee, Order, Product, ProductV2, Task } from '@/shared/types/api'
 import {
   auditApi,
   authApi,
+  chatApi,
   departmentsApi,
   employeesApi,
   ordersApi,
@@ -108,6 +109,14 @@ const order: Order = {
   items: [],
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
+}
+
+const chatMessage: ChatMessage = {
+  id: 7,
+  content: 'Hello team',
+  authorId: 1,
+  author: user,
+  createdAt: '2026-01-01T10:00:00.000Z',
 }
 
 let calls: InternalAxiosRequestConfig[] = []
@@ -251,6 +260,24 @@ describe('API endpoints contract', () => {
 
     await expect(auditApi.list({ page: 1 })).resolves.toEqual({ data: [log], meta })
     expect(calls[0]).toMatchObject({ method: 'get', url: '/v1/audit-logs' })
+  })
+
+  it('uses the { data, meta } shape for chat history and { data } for sending', async () => {
+    responder = (config) => {
+      if (config.method === 'get') return { data: [chatMessage], meta }
+      return { data: chatMessage }
+    }
+
+    await expect(chatApi.list({ page: 1, limit: 100 })).resolves.toEqual({ data: [chatMessage], meta })
+    expect(calls[0]).toMatchObject({
+      method: 'get',
+      url: '/v1/chat/messages',
+      params: { page: 1, limit: 100 },
+    })
+
+    await expect(chatApi.send('Hello team')).resolves.toEqual(chatMessage)
+    expect(calls[1]).toMatchObject({ method: 'post', url: '/v1/chat/messages' })
+    expect(body(calls[1])).toEqual({ content: 'Hello team' })
   })
 
   it('uses version-neutral base URLs for system endpoints', async () => {

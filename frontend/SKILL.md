@@ -12,6 +12,7 @@
 - TanStack Query 5 — **всё серверное состояние**
 - Zustand 5 (`persist`) — **только сессия/UI-состояние** (сейчас: токены + user)
 - Axios — HTTP-клиент + интерсепторы (`shared/api/http.ts`)
+- Socket.IO client (`socket.io-client`) — real-time чат (`shared/api/chat-socket.ts`, namespace `/chat`)
 - Ant Design 6 + `@ant-design/icons` — единый UI
 - dayjs — даты/фильтры диапазонов
 
@@ -20,7 +21,7 @@
 ```bash
 cd frontend
 npm install
-npm run dev      # http://localhost:5173, прокси /api и /health → http://localhost:3000
+npm run dev      # http://localhost:5173, прокси /api, /health и /socket.io (WS) → http://localhost:3000
 npm run build    # tsc -b && vite build
 npm run lint     # oxlint
 npm test         # vitest run (jsdom + Testing Library)
@@ -46,7 +47,8 @@ src/
   entities/   # доменные модели/состояние
     session/  # Zustand-стор сессии + helpers (getAccessToken, setSession, clearSession, usePermissions)
   shared/
-    api/      # http.ts (axios + refresh), endpoints.ts (все вызовы API), session-bridge.ts
+    api/      # http.ts (axios + refresh), endpoints.ts (все вызовы API), session-bridge.ts,
+              # chat-socket.ts (Socket.IO namespace /chat, handshake auth, sendChatMessage)
     config/   # env.ts
     lib/      # utils.ts (formatMoney, formatDate, getErrorMessage, toDateRangeParams),
               # dictionaries.ts (опции селектов, статусы, цвета тегов, переходы статусов)
@@ -82,10 +84,14 @@ src/
   (user + токены), helpers `setSession/clearSession/getAccessToken/getRefreshToken` и
   `usePermissions()` → `{ role, isAdmin, canWrite }` (`admin`/`manager` — запись, `admin` —
   удаление). При загрузке модуль регистрирует сессию в `shared/api/session-bridge.ts`.
-- `shared/api/http.ts` — единственный axios-клиент с интерсепторами; `shared/api/endpoints.ts` —
+- `shared/api/http.ts` — единственный axios-клиент с интерсепторами (также экспортирует
+  `refreshAccessToken` для восстановления сессии сокета); `shared/api/endpoints.ts` —
   все запросы, сгруппированные по доменам, и распаковка ответов backend. Компоненты
   и страницы не импортируют axios напрямую. `shared/api/session-bridge.ts` инвертирует
-  зависимость `http` от сессии (shared не импортирует entities).
+  зависимость `http` от сессии (shared не импортирует entities). `shared/api/chat-socket.ts` —
+  Socket.IO-клиент чата: токен читается из session-bridge на каждую попытку подключения,
+  при `io server disconnect`/ошибке истёкшего токена сессия обновляется один раз через
+  `refreshAccessToken`, затем сокет переподключается (с guard от бесконечного цикла).
 - `shared/lib/utils.ts` — чистые функции без React/состояния; `shared/lib/dictionaries.ts` —
   справочники опций/статусов/цветов и правила переходов статусов заказов; `shared/config/env.ts` —
   константы окружения и ключи localStorage; `shared/types/` — типы без логики.
@@ -139,12 +145,12 @@ src/
 
 ### Форматы ответов backend (важно!)
 
-| Домен                                   | List                    | Item endpoints                      |
-| --------------------------------------- | ----------------------- | ----------------------------------- |
-| auth/login/register/refresh             | —                       | объект `AuthResponse` (без обёртки) |
-| auth/me, users, products, orders, audit | `{ data, meta }`        | `{ data }`                          |
-| products v2                             | `{ items, pagination }` | `{ item }`                          |
-| departments, employees, tasks           | `{ items, meta }`       | **сырой объект** (без `{ data }`)   |
+| Домен                                         | List                    | Item endpoints                      |
+| --------------------------------------------- | ----------------------- | ----------------------------------- |
+| auth/login/register/refresh                   | —                       | объект `AuthResponse` (без обёртки) |
+| auth/me, users, products, orders, audit, chat | `{ data, meta }`        | `{ data }`                          |
+| products v2                                   | `{ items, pagination }` | `{ item }`                          |
+| departments, employees, tasks                 | `{ items, meta }`       | **сырой объект** (без `{ data }`)   |
 
 - `departments/employees/tasks` отвечают сырыми сущностями — не оборачивать в `.data`.
 - Upload картинки сотрудника: `POST /v1/employees/:id/image`, multipart, **поле `image`**,
@@ -153,6 +159,25 @@ src/
 - Категории продуктов: `electronics | books | home | sports | other`.
 - Эндпоинты `departments/employees/tasks` кэшируются в Redis — после мутаций backend сам
   инвалидирует кэш; на фронте достаточно инвалидировать query-ключи.
+- Chat:
+  - `GET /v1/chat/messages?page&limit` → `{ data, meta }` (от новых к старым),
+    `POST /v1/chat/messages` `{ content }` → `{ data }` (стримится в сокет как `message:new`).
+  - Socket.IO namespace `/chat`, path `/socket.io`, handshake `auth: { token }`.
+    События сервер → клиент: `message:new` `{ data: ChatMessage }`, `presence:online`
+    `{ data: ChatUser[] }`, `typing:update` `{ data: { user: ChatUser, isTyping: boolean } }`.
+    Клиент → сервер: `message:send` `{ content }` с ack `{ ok: true, data } | { ok: false, error }`,
+    `typing` `{ isTyping: boolean }`.
+  - `pages/chat` разбит на файлы: `index.tsx` — только композиция; `use-chat.ts` —
+    история TanStack Query (`['chat', 'messages']`) + merge с live-сообщениями;
+    `use-chat-socket.ts` — жизненный цикл сокета, presence/typing, дедупликация live-сообщений
+    по `id`, инвалидация истории после реконнекта; `use-chat-composer.ts` — черновик,
+    throttle typing и отправка с ack; `chat-message-list.tsx`/`chat-message-item.tsx` —
+    memoized список и элементы; `chat-composer.tsx`, `chat-presence.tsx`, `chat-alerts.tsx` —
+    UI-блоки; `utils.ts`/`constants.ts` — чистые хелперы и константы.
+  - Черновик живёт внутри `ChatComposer`, поэтому ввод текста не перерисовывает список
+    сообщений; `ChatMessageList`, `ChatMessageItem` и `ChatComposer` обёрнуты в `memo`.
+  - При отключении сокета инпут и кнопка отправки блокируются; ошибки ack показываются
+    через `App.useApp().message.error`.
 
 ### Покрытие эндпоинтов
 
@@ -163,6 +188,8 @@ src/
 - `pages/orders` — список/фильтры, create, смена статуса, отмена, GET по id.
 - `pages/users` — admin CRUD (для не-админа показывается Alert).
 - `pages/departments`, `pages/employees`, `pages/tasks` — CRUD + изображение сотрудника.
+- `pages/chat` — real-time чат: история `GET /v1/chat/messages`, отправка через
+  Socket.IO `message:send`, presence/typing, статус подключения и авто-переподключение.
 - `pages/audit` — список с фильтрами (admin).
 - `pages/profile` — `users/me`, `auth/me`, обновление профиля (backend `UpdateProfileDto`
   принимает только `name`; email/role/password меняются админом через `users/:id`).
@@ -200,14 +227,21 @@ src/
     повторного retry, пропуск refresh для auth-эндпоинтов и без refresh-токена;
   - `shared/api/endpoints.spec.ts` — контракт распаковки ответов всех доменов
     (v1/v2 products, `{ data }`, `{ items, meta }`, сырые сущности CRM, multipart image,
-    version-neutral system endpoints);
+    chat history/send, version-neutral system endpoints);
+  - `shared/api/chat-socket.spec.ts` — handshake auth с актуальным токеном, refresh +
+    reconnect при `io server disconnect`/истёкшем токене, guard от повторного refresh,
+    ack и таймаут `sendChatMessage`;
   - `shared/hooks/useTableState.spec.ts` — пагинация и сброс страницы при сортировке;
   - `shared/hooks/useDebouncedValue.spec.ts` — задержка и отбрасывание устаревших значений;
   - `shared/hooks/useApiMutation.spec.tsx` — success/error сообщения, onSuccess, инвалидация;
   - `app/router/guards.spec.tsx` — `ProtectedRoute` и `PublicOnlyRoute`;
   - `shared/ui/PageHeader.spec.tsx` — заголовок/подзаголовок/extra;
   - `shared/ui/JsonPreview.spec.tsx` — форматированный JSON и ошибка backend;
-  - `pages/login/index.spec.tsx` — успешный вход (сессия + редирект) и ошибка входа.
+  - `pages/login/index.spec.tsx` — успешный вход (сессия + редирект) и ошибка входа;
+  - `pages/chat/utils.spec.ts` — merge/дедупликация сообщений по `id`, сортировка,
+    инициалы, определение своих сообщений, формат typing-текста;
+  - `pages/chat/index.spec.tsx` — история + live-сообщения/presence/typing, отправка через
+    сокет с ack, ошибка отправки, offline-состояние и блокировка композера.
 - При добавлении новой логики (utils, guard, interceptor, endpoint, сложная форма/страница)
   добавлять сфокусированный тест в том же слое.
 

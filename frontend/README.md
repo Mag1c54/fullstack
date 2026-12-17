@@ -10,8 +10,8 @@ npm install
 npm run dev
 ```
 
-Dev-сервер: http://localhost:5173. Запросы `/api/*` и `/health` проксируются на
-`http://localhost:3000` (backend должен быть запущен).
+Dev-сервер: http://localhost:5173. Запросы `/api/*`, `/health` и WebSocket `/socket.io`
+проксируются на `http://localhost:3000` (backend должен быть запущен).
 
 Для другого адреса API создай `.env`:
 
@@ -36,6 +36,7 @@ VITE_API_URL=http://localhost:3000/api
 - Products v1 и v2: список, фильтры/поиск/сортировка, CRUD, получение по id.
 - Orders: список/фильтры, создание, смена статуса, отмена, детали.
 - Users (admin), Departments, Employees (+ загрузка/удаление изображения), Tasks, Audit Logs.
+- Chat: история сообщений через REST, live-отправка/доставка через Socket.IO, online-presence и typing-индикатор.
 - Profile (`users/me`, `auth/me`, обновление), System/Health (`/`, `/health`, `/health/redis`).
 
 На каждой странице доступен просмотр сырого JSON-ответа (Drawer «View»).
@@ -52,7 +53,7 @@ src/
   widgets/  # app-layout
   features/ # CRUD-модалки форм по доменам
   entities/ # session (Zustand + persist, usePermissions)
-  shared/   # api (http, endpoints, session-bridge), config, lib (utils, dictionaries),
+  shared/   # api (http, endpoints, chat-socket, session-bridge), config, lib (utils, dictionaries),
             # types, ui (DataTable, FilterBar, FormModal, ...), hooks (useTableState, ...)
   test/     # setup для Vitest + Testing Library
 ```
