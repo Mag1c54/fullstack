@@ -20,6 +20,7 @@ import { validateEnvironment } from './config/env.validation.js';
 import { DepartmentsModule } from './departments/departments.module.js';
 import { EmployeesModule } from './employees/employees.module.js';
 import { HealthController } from './health/health.controller.js';
+import { LoggingModule } from './logging/logging.module.js';
 import { MetricsMiddleware } from './metrics/metrics.middleware.js';
 import { MetricsModule } from './metrics/metrics.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -43,6 +44,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       envFilePath: ['.env'],
     }),
 
+    LoggingModule,
     MetricsModule,
 
     TypeOrmModule.forRootAsync({

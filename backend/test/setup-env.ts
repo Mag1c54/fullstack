@@ -15,4 +15,6 @@ process.env.REDIS_DB ??= '0';
 process.env.THROTTLE_TTL_MS ??= '60000';
 process.env.THROTTLE_LIMIT ??= '10000';
 process.env.LOG_REQUESTS ??= 'false';
+process.env.ELASTICSEARCH_URL ??= '';
+process.env.ELASTICSEARCH_ENABLED ??= 'false';
 process.env.CORS_ORIGIN ??= '*';

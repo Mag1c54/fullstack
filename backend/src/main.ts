@@ -3,11 +3,16 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { configureApp } from './bootstrap.js';
+import { StructuredLogger } from './logging/structured-logger.service.js';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
     instrument: ObserveInstrument,
   });
+
+  const structuredLogger = app.get(StructuredLogger);
+  app.useLogger(structuredLogger);
 
   const configService = app.get(ConfigService);
   await configureApp(app, configService);

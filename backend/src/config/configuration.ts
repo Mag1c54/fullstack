@@ -46,6 +46,13 @@ export interface AppConfiguration {
   };
   logging: {
     requests: boolean;
+    elasticsearch: {
+      enabled: boolean;
+      url: string;
+      index: string;
+      flushIntervalMs: number;
+      batchSize: number;
+    };
   };
   redis: {
     host: string;
@@ -81,13 +88,19 @@ export const configuration = (): AppConfiguration => ({
     username: process.env.DB_USERNAME ?? 'postgres',
     password: process.env.DB_PASSWORD ?? 'postgres',
     database: process.env.DB_DATABASE ?? 'nestdb',
-    synchronize: toBoolean(process.env.DB_SYNCHRONIZE, process.env.NODE_ENV !== 'production'),
+    synchronize: toBoolean(
+      process.env.DB_SYNCHRONIZE,
+      process.env.NODE_ENV !== 'production',
+    ),
     logging: toBoolean(process.env.DB_LOGGING, false),
   },
   jwt: {
     secret: process.env.JWT_SECRET ?? '',
     expiresInSeconds: toNumber(process.env.JWT_EXPIRES_IN_SECONDS, 3600),
-    refreshExpiresInSeconds: toNumber(process.env.JWT_REFRESH_EXPIRES_IN_SECONDS, 604800),
+    refreshExpiresInSeconds: toNumber(
+      process.env.JWT_REFRESH_EXPIRES_IN_SECONDS,
+      604800,
+    ),
   },
   throttle: {
     ttlMilliseconds: toNumber(process.env.THROTTLE_TTL_MS, 60_000),
@@ -95,6 +108,19 @@ export const configuration = (): AppConfiguration => ({
   },
   logging: {
     requests: toBoolean(process.env.LOG_REQUESTS, true),
+    elasticsearch: {
+      url: (process.env.ELASTICSEARCH_URL ?? '').trim(),
+      index: process.env.ELASTICSEARCH_INDEX?.trim() || 'nestjs-logs',
+      enabled: toBoolean(
+        process.env.ELASTICSEARCH_ENABLED,
+        (process.env.ELASTICSEARCH_URL ?? '').trim().length > 0,
+      ),
+      flushIntervalMs: toNumber(
+        process.env.ELASTICSEARCH_FLUSH_INTERVAL_MS,
+        1000,
+      ),
+      batchSize: toNumber(process.env.ELASTICSEARCH_BATCH_SIZE, 100),
+    },
   },
   redis: {
     host: process.env.REDIS_HOST ?? 'localhost',

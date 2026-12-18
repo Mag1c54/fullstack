@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { buildPaginationMeta, calculateSkip } from '../common/utils/pagination.js';
+import {
+  buildPaginationMeta,
+  calculateSkip,
+} from '../common/utils/pagination.js';
 import type { PaginationMeta } from '../common/utils/pagination.js';
 import { AuditLog } from './audit-log.entity.js';
 import type { QueryAuditLogsDto } from './dto/query-audit-logs.dto.js';
@@ -34,11 +37,25 @@ export class AuditService {
         action: event.action,
         actorId: event.actorId ?? null,
         entityType: event.entityType ?? null,
-        entityId: event.entityId === undefined || event.entityId === null ? null : String(event.entityId),
+        entityId:
+          event.entityId === undefined || event.entityId === null
+            ? null
+            : String(event.entityId),
         requestId: event.requestId ?? null,
         metadata: event.metadata ?? null,
       });
       await this.auditLogsRepository.save(log);
+      const metadata = event.metadata ?? {};
+      this.logger.log(
+        JSON.stringify({
+          event: event.action,
+          actorId: event.actorId ?? undefined,
+          entityType: event.entityType ?? undefined,
+          entityId: event.entityId ?? undefined,
+          requestId: event.requestId ?? undefined,
+          ...metadata,
+        }),
+      );
     } catch (error) {
       this.logger.error(
         JSON.stringify({
@@ -61,7 +78,9 @@ export class AuditService {
     }
 
     if (query.entityType) {
-      builder.andWhere('log.entityType = :entityType', { entityType: query.entityType });
+      builder.andWhere('log.entityType = :entityType', {
+        entityType: query.entityType,
+      });
     }
 
     if (query.actorId !== undefined) {
@@ -69,7 +88,9 @@ export class AuditService {
     }
 
     if (query.dateFrom) {
-      builder.andWhere('log.createdAt >= :dateFrom', { dateFrom: query.dateFrom });
+      builder.andWhere('log.createdAt >= :dateFrom', {
+        dateFrom: query.dateFrom,
+      });
     }
 
     if (query.dateTo) {
@@ -77,13 +98,19 @@ export class AuditService {
     }
 
     if (query.search) {
-      builder.andWhere('(log.action ILIKE :search OR log.entityType ILIKE :search)', {
-        search: `%${query.search}%`,
-      });
+      builder.andWhere(
+        '(log.action ILIKE :search OR log.entityType ILIKE :search)',
+        {
+          search: `%${query.search}%`,
+        },
+      );
     }
 
     builder
-      .orderBy(`log.${query.sortBy}`, query.order.toUpperCase() as 'ASC' | 'DESC')
+      .orderBy(
+        `log.${query.sortBy}`,
+        query.order.toUpperCase() as 'ASC' | 'DESC',
+      )
       .skip(calculateSkip(query.page, query.limit))
       .take(query.limit);
 
