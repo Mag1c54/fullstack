@@ -24,7 +24,9 @@ describe('System endpoints (e2e)', () => {
   });
 
   it('GET /health reports database health', async () => {
-    const response = await request(app.getHttpServer()).get('/health').expect(200);
+    const response = await request(app.getHttpServer())
+      .get('/health')
+      .expect(200);
 
     expect(response.body).toMatchObject({ status: 'ok', database: 'up' });
     expect(response.headers['x-powered-by']).toBeUndefined();
@@ -53,11 +55,30 @@ describe('System endpoints (e2e)', () => {
       .set('Origin', 'http://example.com')
       .expect(200);
 
-    expect(response.headers['access-control-allow-origin']).toBe('http://example.com');
+    expect(response.headers['access-control-allow-origin']).toBe(
+      'http://example.com',
+    );
+  });
+
+  it('exposes Prometheus metrics on the version-neutral /metrics endpoint', async () => {
+    await request(app.getHttpServer()).get('/health').expect(200);
+
+    const response = await request(app.getHttpServer())
+      .get('/metrics')
+      .expect(200);
+
+    expect(response.headers['content-type']).toContain('text/plain');
+    expect(response.text).toContain('process_resident_memory_bytes');
+    expect(response.text).toContain('http_requests_total');
+    expect(response.text).toMatch(
+      /http_requests_total\{method="GET",route="\/health",status_code="200"\}/,
+    );
   });
 
   it('serves generated Swagger documentation for both API versions', async () => {
-    const response = await request(app.getHttpServer()).get('/api/docs-json').expect(200);
+    const response = await request(app.getHttpServer())
+      .get('/api/docs-json')
+      .expect(200);
 
     expect(response.body.openapi).toMatch(/^3\./);
     expect(Object.keys(response.body.paths)).toEqual(

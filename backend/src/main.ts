@@ -23,6 +23,7 @@ async function bootstrap(): Promise<void> {
       docs: `http://localhost:${port}/${configService.getOrThrow<string>('app.apiDocsPath')}`,
       apiV1: `http://localhost:${port}/api/v1`,
       apiV2: `http://localhost:${port}/api/v2`,
+      metrics: `http://localhost:${port}/metrics`,
     }),
   );
 }

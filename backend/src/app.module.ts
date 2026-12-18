@@ -20,6 +20,8 @@ import { validateEnvironment } from './config/env.validation.js';
 import { DepartmentsModule } from './departments/departments.module.js';
 import { EmployeesModule } from './employees/employees.module.js';
 import { HealthController } from './health/health.controller.js';
+import { MetricsMiddleware } from './metrics/metrics.middleware.js';
+import { MetricsModule } from './metrics/metrics.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { TaskEventsModule } from './notifications/task-events.module.js';
 import { RedisModule } from './redis/redis.module.js';
@@ -40,6 +42,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       validate: validateEnvironment,
       envFilePath: ['.env'],
     }),
+
+    MetricsModule,
 
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
@@ -113,7 +117,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(RequestLoggingMiddleware)
+      .apply(MetricsMiddleware, RequestLoggingMiddleware)
       .forRoutes({ path: '{*splat}', method: RequestMethod.ALL });
   }
 }

@@ -53,7 +53,7 @@ export async function configureApp(
   });
   app.useWebSocketAdapter(new ConfiguredSocketIoAdapter(app, corsOrigins));
 
-  app.setGlobalPrefix('api', { exclude: ['', 'health'] });
+  app.setGlobalPrefix('api', { exclude: ['', 'health', 'metrics'] });
 
   app.enableVersioning({
     type: VersioningType.URI,
