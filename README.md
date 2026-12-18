@@ -5,7 +5,8 @@
 
 - `backend/` — NestJS 12 API: PostgreSQL + TypeORM, JWT auth/refresh, роли, товары v1/v2,
   заказы с транзакциями, CRM (departments/employees/tasks), real-time чат (Socket.IO),
-  Redis, S3, очереди BullMQ, аудит, Swagger, unit и e2e тесты.
+  Redis, S3, очереди BullMQ, аудит, Swagger, метрики Prometheus/Grafana,
+  структурированные логи в Elasticsearch/Kibana, unit и e2e тесты.
 - `frontend/` — React 19 + Vite 8 + TypeScript админка/консоль проверки API по FSD:
   Ant Design 6, TanStack Query, Zustand, Axios, Socket.IO client, Vitest + Testing Library.
 
@@ -62,9 +63,12 @@ npm run dev              # http://localhost:5173, прокси /api, /health, /s
 │   │   ├── notifications/   BullMQ workers и обработчики событий задач
 │   │   ├── redis/           Redis module/service
 │   │   ├── storage/         S3-compatible storage service
+│   │   ├── metrics/         Prometheus registry, /metrics and HTTP metrics middleware
+│   │   ├── logging/         structured JSON logger and Elasticsearch bulk log sink
 │   │   └── health/          проверки зависимостей
+│   ├── monitoring/          Prometheus config, Grafana provisioning and dashboard
 │   ├── test/                e2e specs, global setup, test app helpers
-│   ├── docs/                дополнительные заметки (redis-and-s3.md)
+│   ├── docs/                дополнительные заметки (redis-and-s3.md, monitoring-and-logging.md)
 │   ├── .agents/.claude/     справочные NestJS agent skills (не runtime-код)
 │   └── AGENTS.md, SKILL.md, README.md
 └── frontend/                React SPA (свой package.json, lockfile, node_modules)

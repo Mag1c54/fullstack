@@ -12,6 +12,7 @@ a unified error format and OpenAPI documentation.
 - `@nestjs/jwt`, `bcryptjs`, `class-validator`, `class-transformer`
 - `@nestjs/swagger` (OpenAPI 3), `helmet`, `@nestjs/throttler`
 - `@nestjs/websockets` + Socket.IO (`/chat` namespace, JWT handshake auth)
+- `prom-client` + Prometheus/Grafana and structured JSON logs shipped to Elasticsearch/Kibana
 - Vitest + Supertest + `socket.io-client` for unit and e2e tests
 
 ## Getting started
@@ -36,7 +37,10 @@ npm run start:dev
 The API listens on `http://localhost:3000` by default. When you run the whole stack with
 `docker compose up`, the app container has `DB_HOST=postgres` and the same `PORT` mapping.
 
-> `docker compose up` exposes PostgreSQL on host port `5432` and pgAdmin on `5050`.
+> `docker compose up` exposes PostgreSQL on `5432`, pgAdmin on `5050`, Prometheus on `9090`,
+> Grafana on `3001`, Elasticsearch on `9200` and Kibana on `5601`. See
+> [`docs/monitoring-and-logging.md`](./docs/monitoring-and-logging.md) for the monitoring
+> and logging setup.
 
 ### Seeded accounts
 
@@ -52,24 +56,29 @@ Seeding also creates 15 products across five categories and two demo orders for
 
 ### Environment variables
 
-| Variable                 | Default         | Purpose                                     |
-| ------------------------ | --------------- | ------------------------------------------- |
-| `PORT`                   | `3000`          | HTTP port                                   |
-| `DB_HOST`                | `localhost`     | PostgreSQL host (`postgres` inside Compose) |
-| `DB_PORT`                | `5432`          | PostgreSQL port                             |
-| `DB_USERNAME`            | `postgres`      | Database user                               |
-| `DB_PASSWORD`            | `postgres`      | Database password                           |
-| `DB_DATABASE`            | `nestdb`        | Database name                               |
-| `DB_SYNCHRONIZE`         | `true` in dev   | Let TypeORM create/update the schema        |
-| `DB_LOGGING`             | `false`         | Log SQL queries                             |
-| `JWT_SECRET`             | — (required)    | JWT signing secret, at least 16 characters  |
-| `JWT_EXPIRES_IN_SECONDS` | `3600`          | Access token lifetime                       |
-| `CORS_ORIGIN`            | `*`             | Comma-separated allowed origins             |
-| `API_DOCS_PATH`          | `api/docs`      | Swagger UI path                             |
-| `LOG_REQUESTS`           | `true`          | Structured access logs                      |
-| `THROTTLE_TTL_MS`        | `60000`         | Rate-limit window                           |
-| `THROTTLE_LIMIT`         | `100`           | Requests per window per IP                  |
-| `APP_NAME`               | `Fullstack API` | Service name shown in `/`                   |
+| Variable                          | Default                                           | Purpose                                              |
+| --------------------------------- | ------------------------------------------------- | ---------------------------------------------------- |
+| `PORT`                            | `3000`                                            | HTTP port                                            |
+| `DB_HOST`                         | `localhost`                                       | PostgreSQL host (`postgres` inside Compose)          |
+| `DB_PORT`                         | `5432`                                            | PostgreSQL port                                      |
+| `DB_USERNAME`                     | `postgres`                                        | Database user                                        |
+| `DB_PASSWORD`                     | `postgres`                                        | Database password                                    |
+| `DB_DATABASE`                     | `nestdb`                                          | Database name                                        |
+| `DB_SYNCHRONIZE`                  | `true` in dev                                     | Let TypeORM create/update the schema                 |
+| `DB_LOGGING`                      | `false`                                           | Log SQL queries                                      |
+| `JWT_SECRET`                      | — (required)                                      | JWT signing secret, at least 16 characters           |
+| `JWT_EXPIRES_IN_SECONDS`          | `3600`                                            | Access token lifetime                                |
+| `CORS_ORIGIN`                     | `*`                                               | Comma-separated allowed origins                      |
+| `API_DOCS_PATH`                   | `api/docs`                                        | Swagger UI path                                      |
+| `LOG_REQUESTS`                    | `true`                                            | Structured access logs                               |
+| `ELASTICSEARCH_URL`               | `http://localhost:9200` (example; empty disables) | Elasticsearch base URL for log shipping              |
+| `ELASTICSEARCH_INDEX`             | `nestjs-logs`                                     | Elasticsearch index for structured logs              |
+| `ELASTICSEARCH_ENABLED`           | `true` when `ELASTICSEARCH_URL` is set            | Explicitly enable/disable Elasticsearch log shipping |
+| `ELASTICSEARCH_FLUSH_INTERVAL_MS` | `1000`                                            | Log batch flush interval                             |
+| `ELASTICSEARCH_BATCH_SIZE`        | `100`                                             | Max log records per Elasticsearch bulk request       |
+| `THROTTLE_TTL_MS`                 | `60000`                                           | Rate-limit window                                    |
+| `THROTTLE_LIMIT`                  | `100`                                             | Requests per window per IP                           |
+| `APP_NAME`                        | `Fullstack API`                                   | Service name shown in `/`                            |
 
 `DB_SYNCHRONIZE=true` is convenient for development and tests. Use migrations and
 `DB_SYNCHRONIZE=false` in production.
@@ -105,9 +114,12 @@ src/
   redis/                   Redis module, service and constants (cache, rate limits, locks)
   storage/                 S3-compatible storage module/service
   health/                  dependency health checks (database, Redis, S3)
+  metrics/                 Prometheus /metrics endpoint, registry and HTTP metrics middleware
+  logging/                 structured JSON logger and Elasticsearch bulk log sink
   database/seeds/          idempotent seed service and CLI runner
+monitoring/                Prometheus scrape config and Grafana provisioning/dashboard
 test/                      e2e specs, test database bootstrap and helpers
-docs/                      redis-and-s3 integration notes
+docs/                      redis-and-s3 and monitoring-and-logging integration notes
 .agents/, .claude/         reference NestJS agent skills (not runtime code)
 ```
 
@@ -147,10 +159,11 @@ Base URL: `http://localhost:3000`.
 
 ### System
 
-| Method | Path      | Auth | Description                       |
-| ------ | --------- | ---- | --------------------------------- |
-| GET    | `/`       | —    | Service metadata and API versions |
-| GET    | `/health` | —    | Liveness + database check         |
+| Method | Path       | Auth | Description                          |
+| ------ | ---------- | ---- | ------------------------------------ |
+| GET    | `/`        | —    | Service metadata and API versions    |
+| GET    | `/health`  | —    | Liveness + database check            |
+| GET    | `/metrics` | —    | Prometheus metrics (version-neutral) |
 
 ### Authentication
 
@@ -345,6 +358,33 @@ format, generated Swagger docs, chat REST validation/pagination and Socket.IO au
 broadcasts, presence, typing, REST-to-socket broadcast and token-expiry disconnects.
 
 ## Observability
+
+### Prometheus, Grafana, Elasticsearch and Kibana
+
+Docker Compose starts Prometheus (`http://localhost:9090`), Grafana (`http://localhost:3001`,
+`admin` / `admin`), Elasticsearch (`http://localhost:9200`) and Kibana
+(`http://localhost:5601`). Detailed instructions and troubleshooting live in
+[`docs/monitoring-and-logging.md`](./docs/monitoring-and-logging.md).
+
+- `GET /metrics` is version-neutral, public and unthrottled. It exposes `prom-client`
+  default Node.js metrics (CPU, memory, event loop, GC, handles) plus:
+  - `http_requests_total{method,route,status_code}`
+  - `http_request_duration_seconds` histogram (`method,route,status_code`)
+  - `http_request_errors_total{method,route,status_code,error_type}` (`4xx`/`5xx`)
+  - `http_requests_in_flight`
+  - `app_uptime_seconds`
+- Prometheus scrapes `nestjs:3000/metrics` every 5s (`monitoring/prometheus/prometheus.yml`).
+- Grafana provisioning defines the `Prometheus` data source (`http://prometheus:9090`) and
+  loads the `NestJS Overview` dashboard (requests/sec, duration, 4xx/5xx, CPU, memory,
+  event loop lag, requests in flight, uptime).
+- NestJS uses `StructuredLogger`: one JSON object per line (`timestamp`, `level`, `service`,
+  `context`, `event`, extra fields, `stack`/`error`). Logs go to stdout/stderr and are
+  batched via Elasticsearch `_bulk` into the `nestjs-logs` index; failures are logged once
+  and never break requests. Kibana can query `event: employee.created` or `level: error`
+  after creating a `nestjs-logs` data view with time field `timestamp`/`@timestamp`.
+  Filebeat/Logstash are intentionally not required at this stage.
+
+### NestJS Observe
 
 The app is instrumented with [NestJS Observe](https://observe.nestjs.com). It sends no
 telemetry until credentials exist. Run `npx @nestjs/observe link` in `backend/` to write

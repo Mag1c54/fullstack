@@ -19,7 +19,8 @@
   заголовок ≤ 100 символов). Один коммит — одно логическое изменение; тело — через
   пустую строку, breaking changes — `BREAKING CHANGE: ...`.
 - **`backend/src/<domain>/`** (`auth`, `users`, `products`, `orders`, `departments`,
-  `employees`, `tasks`, `audit`, `notifications`, `redis`, `storage`, `health`):
+  `employees`, `tasks`, `audit`, `notifications`, `redis`, `storage`, `metrics`, `logging`,
+  `health`):
   один NestJS-модуль на домен, тонкие контроллеры, логика/транзакции в сервисах,
   DTO с валидацией в `dto/`, важные мутации пишутся в аудит. Относительные импорты
   с `.js`, никаких `__dirname`/`jest`. `products` поддерживает v1 (`{ data, meta }`)

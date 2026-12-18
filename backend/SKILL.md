@@ -6,7 +6,8 @@
 ## Базовое
 
 - Базовый URL: `http://localhost:3000`, префикс `/api`, версия в пути: `/api/v1/...`, `/api/v2/...`.
-- Version-neutral: `GET /` (метаданные сервиса) и `GET /health` (БД/Redis/S3).
+- Version-neutral: `GET /` (метаданные сервиса), `GET /health` (БД/Redis/S3) и
+  `GET /metrics` (Prometheus, без авторизации/префикса/троттлинга).
 - Auth: `Authorization: Bearer <accessToken>`.
   `POST /api/v1/auth/login|register|refresh` → `{ accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn, user }`.
   `POST /api/v1/auth/logout` (JWT) отзывает refresh-токен.
@@ -32,6 +33,25 @@
 - `frontend/src/shared/api/endpoints.ts` (вызовы),
 - соответствующую страницу `frontend/src/pages/<domain>/index.tsx`,
 - `frontend/SKILL.md` (раздел «Форматы ответов backend»).
+
+## Мониторинг и логи (ops)
+
+- `GET /metrics` отдаёт `text/plain` в формате Prometheus: стандартные метрики Node.js
+  (`process_*`, `nodejs_*`) и HTTP-метрики `http_requests_total`,
+  `http_request_duration_seconds`, `http_request_errors_total` (`error_type` = `4xx`/`5xx`),
+  `http_requests_in_flight`, `app_uptime_seconds`. Label `route` — шаблон маршрута, не
+  конкретный URL.
+- Логи структурированные JSON: `timestamp`/`@timestamp`, `level`, `service`, `context`,
+  `event`, произвольные поля (`requestId`, `employeeId`, ...). Пишутся в stdout/stderr и
+  best-effort отправляются батчами в Elasticsearch (индекс `nestjs-logs` по умолчанию).
+- Docker Compose (`backend/docker-compose.yml`): Prometheus `:9090` (target `nestjs:3000`),
+  Grafana `:3001` (`admin`/`admin`, provisioned datasource `http://prometheus:9090` и
+  dashboard `NestJS Overview`), Elasticsearch `:9200`, Kibana `:5601`. Подробнее —
+  `backend/docs/monitoring-and-logging.md`. Для `nestjs` внутри Compose задан
+  `ELASTICSEARCH_URL=http://elasticsearch:9200`; пустой `ELASTICSEARCH_URL` отключает
+  отправку логов, не ломая приложение.
+- Kibana: Data View `nestjs-logs`, time field `timestamp` или `@timestamp`; запросы
+  `event: employee.created`, `level: error`, `event: http.error`.
 
 ## Роли и ограничения
 
@@ -68,8 +88,11 @@
 - `src/common/` — guards, decorators, filters, middleware, adapters (Socket.IO CORS),
   pagination/security/utils без доменной логики; unit-тесты `*.spec.ts` рядом.
 - `src/config/` — конфигурация, env validation, Swagger; `src/database/seeds/` — seed.
+- `src/metrics/` — `MetricsModule`, `MetricsService`, `/metrics` controller и middleware
+  HTTP-метрик; `src/logging/` — `StructuredLogger` и `ElasticsearchLogSink`.
+- `monitoring/` — конфиг Prometheus и provisioning/dashboard Grafana (монтируются в Compose).
 - `test/` — e2e (`*.e2e-spec.ts`) против отдельной БД `*_test`.
-- `docs/` — заметки по интеграциям (`redis-and-s3.md`).
+- `docs/` — заметки по интеграциям (`redis-and-s3.md`, `monitoring-and-logging.md`).
 - Подробные правила по папкам всего репозитория — в корневом `README.md`/`AGENTS.md`.
 
 ## Проверка
