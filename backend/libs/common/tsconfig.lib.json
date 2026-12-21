@@ -1,0 +1,15 @@
+﻿{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "declaration": true,
+    "rootDir": "../..",
+    "outDir": "../../dist/libs/common",
+    "paths": {
+      "@app/common/*": ["../../libs/common/src/*"],
+      "@app/contracts": ["../../libs/contracts/src/index.ts"],
+      "@app/contracts/*": ["../../libs/contracts/src/*"]
+    }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "test", "**/*.spec.ts"]
+}

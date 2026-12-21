@@ -8,5 +8,8 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    pool: 'threads',
+    // Keeps worker memory bounded on small machines/CI runners.
+    maxWorkers: 1,
   },
 });
