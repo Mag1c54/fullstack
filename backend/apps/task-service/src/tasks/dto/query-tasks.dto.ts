@@ -1,7 +1,7 @@
 ﻿import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
-import { SortingQueryDto } from '../../common/dto/pagination-query.dto.js';
+import { SortingQueryDto } from '@app/common/common/dto/pagination-query.dto.js';
 import { TaskStatus } from '../task-status.enum.js';
 
 export class QueryTasksDto extends SortingQueryDto {

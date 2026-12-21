@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package employee;
+
+service EmployeeService {
+  rpc GetEmployee (GetEmployeeRequest) returns (EmployeeReply);
+  rpc GetEmployeesByIds (GetEmployeesByIdsRequest) returns (GetEmployeesByIdsReply);
+}
+
+message GetEmployeeRequest {
+  int32 id = 1;
+}
+
+message GetEmployeesByIdsRequest {
+  repeated int32 ids = 1;
+}
+
+message EmployeeReply {
+  int32 id = 1;
+  string name = 2;
+  string email = 3;
+  string position = 4;
+  double salary = 5;
+  string status = 6;
+  string image_key = 7;
+  int32 department_id = 8;
+  string department_name = 9;
+  bool found = 10;
+}
+
+message GetEmployeesByIdsReply {
+  repeated EmployeeReply employees = 1;
+}

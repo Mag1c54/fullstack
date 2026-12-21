@@ -10,8 +10,8 @@
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../common/decorators/roles.decorator.js';
-import { UserRole } from '../users/user-role.enum.js';
+import { Roles } from '@app/common/common/decorators/roles.decorator.js';
+import { UserRole } from '@app/common/common/enums/user-role.enum.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { QueryTasksDto } from './dto/query-tasks.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
@@ -25,7 +25,7 @@ export class TasksController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  @ApiOperation({ summary: 'Create a task (enqueues job + publishes Redis event)' })
+  @ApiOperation({ summary: 'Create a task (validates assignee over gRPC, records outbox event)' })
   create(@Body() dto: CreateTaskDto) {
     return this.tasksService.create(dto);
   }
@@ -44,15 +44,16 @@ export class TasksController {
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  @ApiOperation({ summary: 'Update a task' })
+  @ApiOperation({ summary: 'Update a task (validates assignee over gRPC, records outbox event)' })
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateTaskDto) {
     return this.tasksService.update(id, dto);
   }
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Delete a task' })
+  @ApiOperation({ summary: 'Delete a task (records outbox event)' })
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.tasksService.remove(id);
   }
 }
+

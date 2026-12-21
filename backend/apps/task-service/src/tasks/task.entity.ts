@@ -4,14 +4,24 @@ import {
   CreateDateColumn,
   Entity,
   Index,
-  JoinColumn,
-  ManyToOne,
   PrimaryGeneratedColumn,
-  RelationId,
   UpdateDateColumn,
 } from 'typeorm';
-import { Employee } from '../employees/employee.entity.js';
 import { TaskStatus } from './task-status.enum.js';
+
+/**
+ * Employee summary embedded into task responses. It is resolved on read via
+ * gRPC from employee-service and is never persisted by task-service.
+ */
+export interface AssignedEmployeeView {
+  id: number;
+  name: string;
+  email: string;
+  position: string;
+  status: string;
+  departmentId: number;
+  departmentName: string;
+}
 
 @Entity('tasks')
 export class Task {
@@ -32,13 +42,16 @@ export class Task {
   @Column({ type: 'enum', enum: TaskStatus, default: TaskStatus.TODO })
   status: TaskStatus;
 
-  @ManyToOne(() => Employee, { onDelete: 'SET NULL', nullable: true })
-  @JoinColumn({ name: 'assigned_employee_id' })
-  assignedEmployee: Employee | null;
-
   @ApiPropertyOptional({ example: 1, nullable: true })
-  @RelationId((task: Task) => task.assignedEmployee)
+  @Index()
+  @Column({ name: 'assigned_employee_id', type: 'int', nullable: true })
   assignedEmployeeId: number | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Employee summary resolved from employee-service over gRPC',
+  })
+  assignedEmployee?: AssignedEmployeeView | null;
 
   @ApiProperty({ example: '2026-01-01T10:00:00.000Z' })
   @CreateDateColumn()

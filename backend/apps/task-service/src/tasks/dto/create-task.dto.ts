@@ -1,7 +1,7 @@
 ﻿import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
-import { trimString } from '../../common/utils/transformers.js';
+import { trimString } from '@app/common/common/utils/transformers.js';
 import { TaskStatus } from '../task-status.enum.js';
 
 export class CreateTaskDto {
