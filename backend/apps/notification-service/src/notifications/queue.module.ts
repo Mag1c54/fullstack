@@ -1,7 +1,7 @@
 ﻿import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
-import { NOTIFICATIONS_QUEUE } from '../redis/redis.constants.js';
+import { NOTIFICATIONS_QUEUE } from '@app/common/redis/redis.constants.js';
 
 @Global()
 @Module({
