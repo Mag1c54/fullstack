@@ -21,7 +21,7 @@
 ```bash
 cd frontend
 npm install
-npm run dev      # http://localhost:5173, прокси /api, /health и /socket.io (WS) → http://localhost:3000
+npm run dev      # http://localhost:5173, прокси /api, /health и /socket.io (WS) → http://localhost:3010
 npm run build    # tsc -b && vite build
 npm run lint     # oxlint
 npm test         # vitest run (jsdom + Testing Library)
@@ -30,7 +30,7 @@ npm run test:cov
 ```
 
 Переменные окружения (`.env`): `VITE_API_URL=/api` (в dev проксируется Vite на backend).
-Backend по умолчанию: `http://localhost:3000/api/docs`.
+Backend по умолчанию: `http://localhost:3010/api/docs` (API Gateway).
 
 ## Архитектура (Feature-Sliced Design, практичная версия)
 

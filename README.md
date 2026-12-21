@@ -3,10 +3,15 @@
 Монорепозиторий из двух независимых npm-пакетов (`backend/` и `frontend/`) и корневого
 пакета с общими проверками и git-хуками.
 
-- `backend/` — NestJS 12 API: PostgreSQL + TypeORM, JWT auth/refresh, роли, товары v1/v2,
-  заказы с транзакциями, CRM (departments/employees/tasks), real-time чат (Socket.IO),
-  Redis, S3, очереди BullMQ, аудит, Swagger, метрики Prometheus/Grafana,
-  структурированные логи в Elasticsearch/Kibana, unit и e2e тесты.
+- `backend/` — NestJS 12 монорепозиторий из 5 сервисов (`api-gateway` `:3010`,
+  `auth-service` `:3003`, `employee-service` `:3002` + gRPC `:50051`, `task-service` `:3004`,
+  `notification-service` `:3005`): PostgreSQL + TypeORM (отдельные БД `auth_db`,
+  `employee_db`, `task_db`), JWT auth/refresh, роли, товары v1/v2, заказы с транзакциями,
+  CRM (departments/employees/tasks), real-time чат (Socket.IO), Redis, S3, Kafka
+  (versioned topics `*.v1`, retry `retry.1..3`, DLQ `*.dlq`), Transactional Outbox
+  (`pessimistic_write` + `SKIP LOCKED`), идемпотентные уведомления (Redis `SET NX`,
+  детерминированный `jobId = notification-event-<eventType>-<eventId>`), аудит, Swagger,
+  метрики Prometheus/Grafana, структурированные логи в Elasticsearch/Kibana, unit и e2e тесты.
 - `frontend/` — React 19 + Vite 8 + TypeScript админка/консоль проверки API по FSD:
   Ant Design 6, TanStack Query, Zustand, Axios, Socket.IO client, Vitest + Testing Library.
 
@@ -19,15 +24,20 @@ npm install
 # backend
 npm --prefix backend install
 cd backend
-docker compose up -d postgres
 cp .env.example .env
+docker compose up -d postgres redis kafka kafka-init
+npm run build:all
 npm run db:seed
-npm run start:dev        # http://localhost:3000/api/docs
+npm run start:auth       # :3003
+npm run start:employee   # :3002 + gRPC :50051
+npm run start:task       # :3004
+npm run start:notification # :3005
+npm run start:gateway    # :3010, http://localhost:3010/api/docs
 
 # frontend (в отдельном терминале)
 cd frontend
 npm install
-npm run dev              # http://localhost:5173, прокси /api, /health, /socket.io -> :3000
+npm run dev              # http://localhost:5173, прокси /api, /health, /socket.io -> :3010
 ```
 
 Демо-аккаунты и контракт API описаны в [`frontend/README.md`](./frontend/README.md),
@@ -43,32 +53,23 @@ npm run dev              # http://localhost:5173, прокси /api, /health, /s
 ├── commitlint.config.mjs    правила conventional commits
 ├── package.json             корневые scripts: lint / test / build / format
 ├── AGENTS.md                краткие правила для агентов
-├── backend/                 NestJS API (свой package.json, lockfile, node_modules)
-│   ├── src/
-│   │   ├── app.module.ts    корневой модуль
-│   │   ├── bootstrap.ts     prefix/versioning, Swagger, CORS, Helmet, pipes, filters
-│   │   ├── main.ts          точка входа
-│   │   ├── config/          configuration, env validation, Swagger builder
-│   │   ├── common/          decorators, dto, filters, guards, interfaces, middleware, security, utils
-│   │   ├── database/seeds/  идемпотентный seed и CLI runner
-│   │   ├── auth/            JWT register/login/refresh/logout/me, forgot/reset password
-│   │   ├── users/           пользователи, роли, профиль, admin safeguards
-│   │   ├── products/        каталог: v1 и v2 контроллеры, DTO, mapper, сущности
-│   │   ├── orders/          заказы, позиции, статусы, транзакции и остатки
-│   │   ├── departments/     подразделения (CRUD, Redis-кэш)
-│   │   ├── employees/       сотрудники, изображения в S3
-│   │   ├── tasks/           задачи и назначение сотрудникам, очередь/события
-│   │   ├── chat/            чат: REST-история/создание сообщений и Socket.IO gateway
-│   │   ├── audit/           запись и чтение audit log
-│   │   ├── notifications/   BullMQ workers и обработчики событий задач
-│   │   ├── redis/           Redis module/service
-│   │   ├── storage/         S3-compatible storage service
-│   │   ├── metrics/         Prometheus registry, /metrics and HTTP metrics middleware
-│   │   ├── logging/         structured JSON logger and Elasticsearch bulk log sink
-│   │   └── health/          проверки зависимостей
+├── backend/                 NestJS monorepo (свой package.json, lockfile, node_modules)
+│   ├── nest-cli.json        проекты apps/* и libs/*
+│   ├── apps/
+│   │   ├── api-gateway/     public reverse proxy, Socket.IO proxy, /health, /metrics, docs
+│   │   ├── auth-service/    auth, users, products, orders, chat, audit, seeds (auth_db)
+│   │   ├── employee-service/ departments, employees, S3 images, gRPC (employee_db)
+│   │   ├── task-service/    tasks, gRPC-клиент сотрудников, outbox (task_db)
+│   │   └── notification-service/ Kafka consumer, BullMQ, retries/DLQ
+│   ├── libs/
+│   │   ├── common/src/      guards, config, database, kafka, outbox, redis, tracing, metrics, logging
+│   │   └── contracts/       event envelope/topics + grpc/employee/employee.proto
+│   ├── scripts/             write-entry.mjs (dist/apps/<service>/main.js)
+│   ├── docker/              postgres init SQL, kafka create-topics.sh
 │   ├── monitoring/          Prometheus config, Grafana provisioning and dashboard
-│   ├── test/                e2e specs, global setup, test app helpers
+│   ├── test/                e2e specs (auth_test/employee_test/task_test), gateway proxy tests
 │   ├── docs/                дополнительные заметки (redis-and-s3.md, monitoring-and-logging.md)
+│   ├── .env.example         env-шаблон (все переменные в одном backend/.env)
 │   ├── .agents/.claude/     справочные NestJS agent skills (не runtime-код)
 │   └── AGENTS.md, SKILL.md, README.md
 └── frontend/                React SPA (свой package.json, lockfile, node_modules)
@@ -124,39 +125,41 @@ npm run dev              # http://localhost:5173, прокси /api, /health, /s
 
 ### `backend/`
 
-- Каждый домен — отдельная папка `src/<domain>/` с `*.module.ts`, контроллером(ами),
-  сервисом, сущностями, enum'ами и `dto/`. Контроллеры тонкие: валидация DTO, вызов
-  сервиса, аудит важных событий; бизнес-логика и транзакции — в сервисах.
-- `src/common/` — только переиспользуемая инфраструктура без доменной логики:
-  guard'ы (`JwtAuthGuard`, `RolesGuard`), декораторы (`@Public`, `@Roles`,
-  `@CurrentUser`), фильтр ошибок, интерфейсы запроса/пользователя, middleware,
-  pagination utils, password service. Сюда же — unit-тесты (`*.spec.ts`) рядом с кодом.
-- `src/config/` — конфигурация, валидация env, Swagger builder. Секреты только из env.
-- `src/auth/`, `src/users/` — аутентификация, JWT/refresh, роли, профиль; admin не может
-  деактивировать себя или оставить систему без активного админа.
-- `src/products/`, `src/orders/` — каталог и заказы. v1 отдаёт `{ data, meta }`,
-  v2 — `{ items, pagination }` + вычисляемые поля; изменения формы ответа синхронизировать
-  с фронтом и `frontend/SKILL.md`. Остатки и статусы заказов менять только в транзакциях.
-- `src/departments/`, `src/employees/`, `src/tasks/` — CRM-домены; item-эндпоинты отдают
-  сырые сущности (без `{ data }`), списки — `{ items, meta }`. Загрузка изображения
-  сотрудника — multipart с полем `image` (jpeg/png/webp/gif ≤ 5 MB).
-- `src/chat/` — real-time чат: сущность `ChatMessage` (`chat_messages`), REST
-  `GET/POST /api/v1/chat/messages` в формате `{ data, meta }` / `{ data }` и Socket.IO
-  gateway (`/chat`, path `/socket.io`). Handshake проверяет JWT access token и активность
-  пользователя; при истечении токена сокет отключается, отправка перепроверяет пользователя.
-  События: `message:send` (ack), `message:new`, `presence:online`, `typing`/`typing:update`.
-  CORS сокетов задаётся `ConfiguredSocketIoAdapter` из `src/common/adapters/`.
-- `src/audit/` — запись важных событий; ошибки аудита не должны ломать бизнес-операцию.
-- `src/redis/`, `src/storage/`, `src/notifications/` — инфраструктурные интеграции:
-  Redis-кэш доменов, S3-совместимое хранилище, BullMQ-очереди и события задач.
-- `src/health/` — health-эндпоинты и проверки зависимостей; `/` и `/health`
-  version-neutral (`/api/health/redis` только вне production).
-- `src/database/seeds/` — идемпотентный seed и отдельный CLI runner.
-- `test/` — только e2e (`*.e2e-spec.ts`) и хелперы (`test/utils/`), отдельная БД с
-  суффиксом `_test`, сброс таблиц перед каждым spec-файлом. Unit-тесты — `*.spec.ts`
-  рядом с кодом.
+- Монорепозиторий NestJS: `apps/api-gateway`, `apps/auth-service`, `apps/employee-service`,
+  `apps/task-service`, `apps/notification-service`. Публичный вход — только
+  `api-gateway` (`:3010`), он проксирует HTTP и Socket.IO в сервисы, проверяет JWT и
+  прокидывает доверенные `x-user-*`/`x-internal-token`. Секреты и порты — в одном
+  `backend/.env` (без `apps/*/.env`), Compose использует `env_file: .env`.
+- `apps/<service>/src/<domain>/` — отдельный NestJS-модуль на домен (`*.module.ts`,
+  контроллеры, сервисы, сущности, `dto/`). Контроллеры тонкие: валидация DTO, вызов
+  сервиса, аудит; бизнес-логика и транзакции — в сервисах. У каждого stateful-сервиса
+  своя БД (`auth_db`, `employee_db`, `task_db`); в чужую БД напрямую не ходить.
+- `apps/auth-service/src/` — auth, users, products (v1 `{ data, meta }` и v2
+  `{ items, pagination }`), orders, audit, chat (REST + Socket.IO), database/seeds.
+  Остатки и статусы заказов менять только в транзакциях.
+- `apps/employee-service/src/` — departments, employees (HTTP + gRPC `EmployeeService`,
+  multipart `image` ≤ 5 MB), health. `apps/task-service/src/` — tasks, gRPC-клиент
+  сотрудников (`grpc/`), health; `assignedEmployee` — вычисляемая сводка из gRPC, при
+  недоступности employee-service чтение деградирует без ошибки. Оба сервиса пишут
+  `OutboxEvent` в той же транзакции, что и мутацию, и публикуют события через poller
+  (`SKIP LOCKED` + lease).
+- `apps/notification-service/src/notifications/` — Kafka consumer, Redis `SET NX`
+  идемпотентность, BullMQ с детерминированным `jobId`, retry-топики `*.retry.1..3` и
+  `*.dlq`.
+- `libs/common/src/` — только переиспользуемая инфраструктура без доменной логики:
+  guards, декораторы, фильтры, middleware, config/env validation/Swagger, database
+  options, Kafka, outbox, Redis, storage, tracing, metrics, logging, health helpers.
+  Unit-тесты (`*.spec.ts`) рядом с кодом.
+- `libs/contracts/` — конверт/топики Kafka, helpers retry/DLQ и
+  `grpc/employee/employee.proto`. Менять контракты обратно-совместимо (`.v1`).
+- `apps/api-gateway/src/` — reverse proxy (`proxy/`), Socket.IO proxy (`socket/`),
+  агрегированный Terminus `/health`, `/metrics`, `/`; Swagger проксируется в auth.
+- `test/` — только e2e (`*.e2e-spec.ts`) и хелперы (`test/utils/`) против отдельных БД
+  `auth_test`, `employee_test`, `task_test` с суффиксом `_test`, сброс таблиц перед
+  каждым spec-файлом; gateway e2e проксирует на фейковый upstream.
 - ESM + TypeScript: относительные импорты заканчиваются на `.js`, `__dirname` не
-  используется (`import.meta.dirname`), вместо `jest` — `vi`.
+  используется (`import.meta.dirname`), вместо `jest` — `vi`. Сборка всех сервисов —
+  `npm run build:all` → `dist/apps/<service>/main.js`.
 - После изменений API обновлять DTO/response-типы и вызовы во фронтенде, а также
   `backend/SKILL.md` / `frontend/SKILL.md`.
 

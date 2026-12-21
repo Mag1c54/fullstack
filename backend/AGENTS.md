@@ -27,13 +27,23 @@ A route handler can return a web `Response`, a `ReadableStream` or an async gene
 
 Nest's packages are ESM only, and this project is ESM too: relative imports end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Vitest runs them (`npm test`, `npm run test:e2e`).
+In this project, the NestJS monorepo lives under `backend/apps/*` (five services:
+`api-gateway` on 3010, `auth-service` on 3003, `employee-service` on 3002 + gRPC 50051,
+`task-service` on 3004, `notification-service` on 3005). Each `apps/<service>/src/main.ts`
+creates the app, `apps/<service>/src/app.module.ts` is its root module, and shared
+infrastructure lives in `libs/common/src`; cross-service contracts (Kafka topics/event
+envelope and the employee gRPC proto) live in `libs/contracts`. Builds go through
+`npm run build:all` to `dist/apps/<service>/main.js`. Unit tests sit beside the code as
+`*.spec.ts` and e2e tests in `test/`; Vitest runs them (`npm test`, `npm run test:e2e`).
+Keep relative ESM imports ending in `.js`, and never use `__dirname` (use
+`import.meta.dirname`). Services must not reach into another service's database or
+domain source; communicate over HTTP/gRPC/Kafka and keep shared code domain-free.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites. Root git hooks: `.husky/pre-commit` runs lint-staged (Prettier + oxlint for touched packages), `.husky/commit-msg` enforces Conventional Commits (`<type>(<scope>): <summary>`, scope required) and `.husky/pre-push` runs `npm test` (backend unit + frontend Vitest); folder rules and checks live in root `README.md` / `AGENTS.md`.
 
 ## Production data: NestJS Observe
 
-This app reports its traces, errors, logs and metrics to [NestJS Observe](https://observe.nestjs.com) through `ObserveModule` in `src/app.module.ts`. Its key pair comes from `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in `.env`, which `npx @nestjs/observe link` writes.
+This app reports its traces, errors, logs and metrics to [NestJS Observe](https://observe.nestjs.com) through `ObserveModule` in each `apps/*/src/app.module.ts`. Its key pair comes from `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in `.env`, which `npx @nestjs/observe link` writes.
 
 Until `OBSERVE_APP_KEY` is set, in `.env` or in the environment, the app isn't linked and sends no telemetry.
 

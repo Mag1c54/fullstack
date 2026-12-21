@@ -3,22 +3,32 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { AppModule } from '../../src/app.module.js';
-import { configureApp } from '../../src/bootstrap.js';
-import { SeedService } from '../../src/database/seeds/seed.service.js';
+import { AuthAppModule } from '../../apps/auth-service/src/app.module.js';
+import { SeedService } from '../../apps/auth-service/src/database/seeds/seed.service.js';
+import { configureApp } from '../../libs/common/src/bootstrap/configure-app.js';
+import { RedisService } from '../../libs/common/src/redis/redis.service.js';
 
 export async function createTestApp(): Promise<INestApplication> {
   const moduleFixture = await Test.createTestingModule({
-    imports: [AppModule],
+    imports: [AuthAppModule],
   }).compile();
 
   const app = moduleFixture.createNestApplication({ logger: false });
   const configService = app.get(ConfigService);
-  await configureApp(app, configService);
+  await configureApp(app, configService, {
+    websockets: true,
+    swagger: true,
+  });
   await app.init();
 
   const dataSource = app.get(DataSource);
   await resetDatabase(dataSource);
+  const redisService = app.get(RedisService);
+  await Promise.all([
+    redisService.delByPrefix('rate-limit:login:'),
+    redisService.delByPrefix('refresh-token:user:'),
+    redisService.delByPrefix('password-reset:'),
+  ]);
   await app.get(SeedService).run();
 
   return app;
@@ -29,7 +39,7 @@ export async function createTestApp(): Promise<INestApplication> {
  * schema itself is built once by the global setup, which avoids running
  * TypeORM's concurrent schema queries in every worker.
  */
-async function resetDatabase(dataSource: DataSource): Promise<void> {
+export async function resetDatabase(dataSource: DataSource): Promise<void> {
   const rows: Array<{ tablename: string }> = await dataSource.query(
     `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
   );

@@ -3,10 +3,10 @@
 ## Архитектура
 
 ```text
-                    ┌──────────────┐
-                    │   NestJS     │
-                    │   :3000      │
-                    └──────┬───────┘
+                    ┌──────────────┐   ┌────────────────────┐
+                    │ API Gateway  │──▶│ auth / employee /  │
+                    │   :3010      │   │ task / notification│
+                    └──────┬───────┘   └────────────────────┘
                            │
              ┌─────────────┴─────────────┐
              ↓                           ↓
@@ -25,24 +25,32 @@
 
 Все сервисы поднимаются одним `docker compose up -d` из `backend/`:
 
-| Сервис        | Контейнер       | Порт на хосте | Назначение                   |
-| ------------- | --------------- | ------------- | ---------------------------- |
-| NestJS        | `nest_app`      | `3000`        | API и `/metrics`             |
-| PostgreSQL    | `postgres_db`   | `5432`        | Основная БД                  |
-| pgAdmin       | `pgadmin`       | `5050`        | Веб-клиент БД                |
-| Redis         | `redis_cache`   | `6379`        | Кэш, очереди, refresh-токены |
-| Prometheus    | `prometheus`    | `9090`        | Сбор метрик                  |
-| Grafana       | `grafana`       | `3001`        | Дашборды                     |
-| Elasticsearch | `elasticsearch` | `9200`        | Хранение логов               |
-| Kibana        | `kibana`        | `5601`        | Поиск и анализ логов         |
+| Сервис               | Контейнер             | Порт на хосте  | Назначение                                  |
+| -------------------- | --------------------- | -------------- | ------------------------------------------- |
+| API Gateway          | `api_gateway`         | `3010`         | Публичный API, `/health` и `/metrics`       |
+| Auth Service         | `auth_service`        | `3003` (внутр.)| Auth, users, products, orders, chat, audit  |
+| Employee Service     | `employee_service`    | `3002`, gRPC `50051` (внутр.) | Departments, employees, gRPC  |
+| Task Service         | `task_service`        | `3004` (внутр.)| Tasks, gRPC-клиент, outbox                  |
+| Notification Service | `notification_service`| `3005` (внутр.)| Kafka consumer, BullMQ, retry/DLQ           |
+| Kafka + Zookeeper    | `kafka`, `zookeeper`  | `9092`         | События + `kafka-init`                      |
+| PostgreSQL           | `postgres_db`         | `5432`         | БД `auth_db`, `employee_db`, `task_db`      |
+| pgAdmin              | `pgadmin`             | `5050`         | Веб-клиент БД                               |
+| Redis                | `redis_cache`         | `6379`         | Кэш, очереди, refresh-токены, идемпотентность |
+| Prometheus           | `prometheus`          | `9090`         | Сбор метрик                                 |
+| Grafana              | `grafana`             | `3001`         | Дашборды                                    |
+| Elasticsearch        | `elasticsearch`       | `9200`         | Хранение логов                              |
+| Kibana               | `kibana`              | `5601`         | Поиск и анализ логов                        |
 
-В `docker-compose.yml` для сервиса `nestjs` заданы `ELASTICSEARCH_URL=http://elasticsearch:9200`
-и `ELASTICSEARCH_INDEX=nestjs-logs`: внутри Compose-сети обращение к Elasticsearch идёт по
-имени сервиса, а не по `localhost`. Prometheus аналогично обращается к `nestjs:3000`.
+Сервисы читают общий `backend/.env` (`env_file: .env`), а в `docker-compose.yml`
+переопределяют сетевые адреса: `ELASTICSEARCH_URL=http://elasticsearch:9200`,
+`ELASTICSEARCH_INDEX=nestjs-logs`, `KAFKA_BROKERS=kafka:29092` и т.д. Внутри
+Compose-сети обращение к Elasticsearch/сервисам идёт по имени сервиса, а не по
+`localhost`. Prometheus обращается к `api-gateway:3010`.
 
 ## Prometheus и метрики NestJS
 
-- `GET http://localhost:3000/metrics` — Prometheus text exposition format.
+- `GET http://localhost:3010/metrics` — Prometheus text exposition format (каждый сервис
+  также отдаёт `/metrics` на своём порту).
 - Эндпоинт version-neutral: исключён из global prefix `/api` и из версионирования,
   помечен `@Public()` и `@SkipThrottle()`, сам скрейп не попадает в HTTP-метрики.
 - `prom-client` собирает стандартные метрики Node.js: CPU, RSS/heap, event loop lag,
@@ -68,23 +76,24 @@ global:
   scrape_interval: 5s
 
 scrape_configs:
-  - job_name: nestjs
+  - job_name: api-gateway
     metrics_path: /metrics
     static_configs:
       - targets:
-          - nestjs:3000
+          - api-gateway:3010
 ```
 
-Важно: target — `nestjs:3000`, а не `localhost:3000`, потому что Prometheus работает
+Важно: target — `api-gateway:3010`, а не `localhost:3010`, потому что Prometheus работает
 внутри Docker-сети Compose.
 
 Проверка:
 
 1. `docker compose up -d`
-2. `docker ps` — должны быть запущены `nest_app`, `postgres_db`, `pgadmin`, `redis_cache`,
-   `prometheus`, `grafana`, `elasticsearch`, `kibana`.
-3. `http://localhost:9090` → **Status → Targets** → `nestjs` в состоянии `UP`.
-4. `curl http://localhost:3000/metrics` — должны быть строки `process_cpu_user_seconds_total`,
+2. `docker ps` — должны быть запущены `api_gateway`, `auth_service`, `employee_service`,
+   `task_service`, `notification_service`, `postgres_db`, `redis_cache`, `kafka`,
+   `zookeeper`, `pgadmin`, `prometheus`, `grafana`, `elasticsearch`, `kibana`.
+3. `http://localhost:9090` → **Status → Targets** → `api-gateway` в состоянии `UP`.
+4. `curl http://localhost:3010/metrics` — должны быть строки `process_cpu_user_seconds_total`,
    `process_resident_memory_bytes`, `http_requests_total` и др.
 
 ## Grafana
@@ -132,10 +141,10 @@ Filebeat/Logstash на этом этапе не используются; при
 }
 ```
 
-- `StructuredLogger` подменяет стандартный Nest-логгер в `main.ts`; JSON-сообщения
-  существующих вызовов `new Logger(...).log(JSON.stringify(...))` распаковываются,
-  поэтому `event`, `requestId`, `userId`, `orderId` и другие поля оказываются на верхнем
-  уровне.
+- `StructuredLogger` подменяет стандартный Nest-логгер в `main.ts` каждого сервиса;
+  JSON-сообщения существующих вызовов `new Logger(...).log(JSON.stringify(...))`
+  распаковываются, поэтому `event`, `requestId`, `traceId`, `userId`, `orderId` и другие
+  поля оказываются на верхнем уровне.
 - Обычные строковые сообщения попадают в поле `message`; ошибки получают `stack` и
   объект `error` (`name`, `message`, `stack`).
 - Записи буферизуются и отправляются батчами (по умолчанию раз в секунду или по 100
@@ -153,9 +162,9 @@ Filebeat/Logstash на этом этапе не используются; при
 | `ELASTICSEARCH_FLUSH_INTERVAL_MS` | `1000`                                   | Интервал сброса очереди логов                                 |
 | `ELASTICSEARCH_BATCH_SIZE`        | `100`                                    | Максимум записей в одном bulk-запросе                         |
 
-В Docker Compose для `nestjs` `ELASTICSEARCH_URL` принудительно равен
-`http://elasticsearch:9200`; при запуске `npm run start:dev` на хосте можно использовать
-`http://localhost:9200`.
+В Docker Compose для всех сервисов `ELASTICSEARCH_URL` принудительно равен
+`http://elasticsearch:9200`; при запуске `npm run start:auth` (и других сервисов) на хосте
+можно использовать `http://localhost:9200`.
 
 Проверка:
 
@@ -182,8 +191,8 @@ sudo sysctl -w vm.max_map_count=262144
 Полезные команды:
 
 ```bash
-# логи приложения в консоли Docker (JSON-строки)
-docker compose logs -f nestjs
+# логи сервисов в консоли Docker (JSON-строки)
+docker compose logs -f api-gateway auth-service employee-service task-service notification-service
 
 # проверить, что индекс создан и в нём есть документы
 curl "http://localhost:9200/_cat/indices/nestjs-logs?v"

@@ -293,7 +293,7 @@ describe('Chat API and Socket.IO gateway (e2e)', () => {
     expect(typing.data).toMatchObject({
       user: {
         id: userId,
-        name: 'Regular User',
+        name: 'Demo Customer',
         email: 'user@example.com',
         role: 'user',
       },

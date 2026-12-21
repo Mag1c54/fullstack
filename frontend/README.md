@@ -11,12 +11,12 @@ npm run dev
 ```
 
 Dev-сервер: http://localhost:5173. Запросы `/api/*`, `/health` и WebSocket `/socket.io`
-проксируются на `http://localhost:3000` (backend должен быть запущен).
+проксируются на `http://localhost:3010` (API Gateway должен быть запущен).
 
 Для другого адреса API создай `.env`:
 
 ```bash
-VITE_API_URL=http://localhost:3000/api
+VITE_API_URL=http://localhost:3010/api
 ```
 
 > Если задаёшь абсолютный `VITE_API_URL`, убедись, что backend разрешает CORS
