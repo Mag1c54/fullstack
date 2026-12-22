@@ -16,7 +16,7 @@ BASE_TOPICS=(
 
 create_topic() {
   local topic="$1"
-  kafka-topics.sh \
+  kafka-topics \
     --bootstrap-server "$BROKER" \
     --create \
     --if-not-exists \
@@ -35,4 +35,4 @@ for base in "${BASE_TOPICS[@]}"; do
 done
 
 echo "Created Kafka topics:"
-kafka-topics.sh --bootstrap-server "$BROKER" --list
+kafka-topics --bootstrap-server "$BROKER" --list
