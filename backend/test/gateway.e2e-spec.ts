@@ -16,7 +16,9 @@ interface EchoBody {
   body: unknown;
 }
 
-function readBody(request: import('node:http').IncomingMessage): Promise<string> {
+function readBody(
+  request: import('node:http').IncomingMessage,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -270,6 +272,17 @@ describe('API Gateway proxy (e2e)', () => {
     expect(response.body).toMatchObject({
       statusCode: 502,
       error: 'Bad Gateway',
+    });
+  });
+
+  it('proxies Socket.IO polling requests with the original URL and query', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/socket.io/?EIO=4&transport=polling&t=abc')
+      .expect(201);
+
+    expect(response.body).toMatchObject({
+      method: 'GET',
+      url: '/socket.io/?EIO=4&transport=polling&t=abc',
     });
   });
 
