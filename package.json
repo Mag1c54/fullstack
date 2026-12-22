@@ -9,7 +9,7 @@
     "test": "npm --prefix backend test && npm --prefix frontend test",
     "test:e2e": "npm --prefix backend run test:e2e",
     "build": "npm --prefix backend run build && npm --prefix frontend run build",
-    "format": "prettier --config backend/.prettierrc --write \"backend/apps/**/*.ts\" \"backend/libs/**/*.ts\" \"backend/test/**/*.ts\" && prettier --config frontend/.prettierrc --write \"frontend/src/**/*.{ts,tsx,css}\" \"frontend/*.{ts,json,md}\""
+    "format": "prettier --config backend/.prettierrc --write \"backend/apps/**/*.ts\" \"backend/libs/**/*.ts\" \"backend/test/**/*.ts\" \"backend/scripts/**/*.mjs\" \"backend/docs/**/*.md\" \"backend/*.ts\" \"backend/*.md\" \"backend/package.json\" \"backend/nest-cli.json\" \"backend/tsconfig*.json\" && prettier --config frontend/.prettierrc --write \"frontend/src/**/*.{ts,tsx,css}\" \"frontend/*.ts\" \"frontend/*.md\" \"frontend/package.json\" \"frontend/tsconfig*.json\""
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
