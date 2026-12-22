@@ -11,7 +11,9 @@ import { OutboxEvent } from './outbox-event.entity.js';
 import { buildEventEnvelope } from '../../../contracts/src/index.js';
 
 @Injectable()
-export class OutboxPublisherService implements OnModuleInit, OnApplicationShutdown {
+export class OutboxPublisherService
+  implements OnModuleInit, OnApplicationShutdown
+{
   private readonly logger = new Logger('OutboxPublisher');
   private readonly pollIntervalMs: number;
   private readonly batchSize: number;
@@ -25,7 +27,8 @@ export class OutboxPublisherService implements OnModuleInit, OnApplicationShutdo
     private readonly kafkaService: KafkaService,
     private readonly configService: ConfigService,
   ) {
-    this.pollIntervalMs = configService.get<number>('outbox.pollIntervalMs') ?? 500;
+    this.pollIntervalMs =
+      configService.get<number>('outbox.pollIntervalMs') ?? 500;
     this.batchSize = configService.get<number>('outbox.batchSize') ?? 20;
     this.leaseMs = configService.get<number>('outbox.leaseMs') ?? 30_000;
     this.enabled = configService.get<boolean>('outbox.enabled') ?? true;
@@ -81,7 +84,7 @@ export class OutboxPublisherService implements OnModuleInit, OnApplicationShutdo
             { now },
           )
           .andWhere('event."nextAttemptAt" <= :now', { now })
-          .orderBy('event.createdAt', 'ASC')
+          .orderBy('event."createdAt"', 'ASC')
           .take(this.batchSize)
           .getMany();
 
@@ -93,10 +96,15 @@ export class OutboxPublisherService implements OnModuleInit, OnApplicationShutdo
           await manager.save(event);
 
           try {
-            const envelope = buildEventEnvelope(event.eventType, event.id, event.payload, {
-              occurredAt: event.createdAt.toISOString(),
-              traceId: event.traceId ?? undefined,
-            });
+            const envelope = buildEventEnvelope(
+              event.eventType,
+              event.id,
+              event.payload,
+              {
+                occurredAt: event.createdAt.toISOString(),
+                traceId: event.traceId ?? undefined,
+              },
+            );
             const headers: Record<string, string> = {
               'x-event-id': event.id,
               'x-event-type': event.eventType,
@@ -126,7 +134,8 @@ export class OutboxPublisherService implements OnModuleInit, OnApplicationShutdo
               }),
             );
           } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message =
+              error instanceof Error ? error.message : String(error);
             const attempts = Math.max(1, event.attempts);
             const delayMs = Math.min(60_000, 1000 * 2 ** Math.min(attempts, 6));
             event.processing = false;

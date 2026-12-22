@@ -59,8 +59,9 @@ describe('OutboxPublisherService', () => {
       save: vi.fn(async (entity: OutboxEvent) => entity),
     };
     dataSource = {
-      transaction: vi.fn(async (callback: (value: typeof manager) => Promise<void>) =>
-        callback(manager),
+      transaction: vi.fn(
+        async (callback: (value: typeof manager) => Promise<void>) =>
+          callback(manager),
       ),
     };
     kafkaService = { publish: vi.fn().mockResolvedValue(undefined) };
@@ -105,7 +106,7 @@ describe('OutboxPublisherService', () => {
       { now: expect.any(Date) },
     );
     expect(queryBuilder.orderBy).toHaveBeenCalledWith(
-      'event.createdAt',
+      'event."createdAt"',
       'ASC',
     );
     expect(queryBuilder.take).toHaveBeenCalledWith(20);
