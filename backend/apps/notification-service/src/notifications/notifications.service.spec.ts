@@ -24,7 +24,10 @@ describe('NotificationsService', () => {
     del: ReturnType<typeof vi.fn>;
     get: ReturnType<typeof vi.fn>;
   };
-  let kafkaService: { publish: ReturnType<typeof vi.fn>; publishBatch: ReturnType<typeof vi.fn> };
+  let kafkaService: {
+    publish: ReturnType<typeof vi.fn>;
+    publishBatch: ReturnType<typeof vi.fn>;
+  };
   let queue: { add: ReturnType<typeof vi.fn> };
   let service: NotificationsService;
 
@@ -58,15 +61,13 @@ describe('NotificationsService', () => {
 
   it('uses atomic SET NX idempotency and deterministic jobId for base events', async () => {
     const seen = new Set<string>();
-    redisService.setNx.mockImplementation(
-      async (key: string) => {
-        if (seen.has(key)) {
-          return false;
-        }
-        seen.add(key);
-        return true;
-      },
-    );
+    redisService.setNx.mockImplementation(async (key: string) => {
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
     const raw = JSON.stringify(envelope());
 
     await service.handleKafkaMessage('task.created.v1', raw);
@@ -92,13 +93,19 @@ describe('NotificationsService', () => {
 
   it('suppresses a duplicate and releases the idempotency key if enqueue fails', async () => {
     redisService.setNx.mockResolvedValueOnce(false);
-    await service.handleKafkaMessage('task.created.v1', JSON.stringify(envelope()));
+    await service.handleKafkaMessage(
+      'task.created.v1',
+      JSON.stringify(envelope()),
+    );
     expect(queue.add).not.toHaveBeenCalled();
 
     redisService.setNx.mockResolvedValueOnce(true);
     queue.add.mockRejectedValueOnce(new Error('redis unavailable'));
     await expect(
-      service.handleKafkaMessage('task.created.v1', JSON.stringify(envelope('ev-2'))),
+      service.handleKafkaMessage(
+        'task.created.v1',
+        JSON.stringify(envelope('ev-2')),
+      ),
     ).rejects.toThrow('redis unavailable');
     expect(redisService.del).toHaveBeenCalledWith('notification:event:ev-2');
   });
@@ -200,5 +207,22 @@ describe('NotificationsService', () => {
     ).resolves.toBeUndefined();
     expect(redisService.set).not.toHaveBeenCalled();
     expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite an existing DLQ record with the generic message reason', async () => {
+    redisService.get.mockResolvedValueOnce({
+      topic: 'task.created.v1.dlq',
+      eventType: 'task.created.v1',
+      eventId: 'ev-dlq',
+      reason: 'delivery exhausted',
+    });
+
+    await service.handleKafkaMessage(
+      'task.created.v1.dlq',
+      JSON.stringify(envelope('ev-dlq')),
+    );
+
+    expect(redisService.get).toHaveBeenCalledWith('notification:dlq:ev-dlq');
+    expect(redisService.set).not.toHaveBeenCalled();
   });
 });

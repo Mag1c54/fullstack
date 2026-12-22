@@ -47,11 +47,12 @@ export class NotificationsService {
     private readonly kafkaService: KafkaService,
     configService: ConfigService,
   ) {
-    this.retryDelaysMs = configService.get<number[]>('notification.retryDelaysMs') ?? [
-      1000, 5000, 15000,
-    ];
+    this.retryDelaysMs = configService.get<number[]>(
+      'notification.retryDelaysMs',
+    ) ?? [1000, 5000, 15000];
     this.idempotencyTtlSeconds =
-      configService.get<number>('notification.idempotencyTtlSeconds') ?? 24 * 60 * 60;
+      configService.get<number>('notification.idempotencyTtlSeconds') ??
+      24 * 60 * 60;
   }
 
   /**
@@ -67,7 +68,7 @@ export class NotificationsService {
         );
         return;
       }
-      await this.recordDlq(envelope, topic, 'dlq-message');
+      await this.recordDlqIfAbsent(envelope, topic, 'dlq-message');
       this.logger.error(
         JSON.stringify({
           event: 'notification.dlq',
@@ -277,7 +278,12 @@ export class NotificationsService {
 
     if (nextAttempt <= MAX_RETRY_ATTEMPTS) {
       const retryTopic = buildRetryTopic(envelope.eventType, nextAttempt);
-      await this.kafkaService.publish(retryTopic, envelope.eventId, envelope, headers);
+      await this.kafkaService.publish(
+        retryTopic,
+        envelope.eventId,
+        envelope,
+        headers,
+      );
       this.logger.warn(
         JSON.stringify({
           event: 'notification.retry_scheduled',
@@ -292,7 +298,12 @@ export class NotificationsService {
     }
 
     const dlqTopic = buildDlqTopic(envelope.eventType);
-    await this.kafkaService.publish(dlqTopic, envelope.eventId, envelope, headers);
+    await this.kafkaService.publish(
+      dlqTopic,
+      envelope.eventId,
+      envelope,
+      headers,
+    );
     await this.recordDlq(envelope, dlqTopic, message);
     this.logger.error(
       JSON.stringify({
@@ -304,6 +315,29 @@ export class NotificationsService {
         error: message,
       }),
     );
+  }
+
+  /**
+   * DLQ messages are also consumed by this service after handleJobFailure has
+   * already stored the detailed failure reason. Preserve that record and only
+   * write the generic fallback when the key is missing.
+   */
+  private async recordDlqIfAbsent(
+    envelope: EventEnvelope<Record<string, unknown>>,
+    topic: string,
+    reason: string,
+  ): Promise<void> {
+    const key = `${DLQ_RECORD_PREFIX}${envelope.eventId}`;
+    let existing: unknown = null;
+    try {
+      existing = await this.redisService.get(key);
+    } catch {
+      existing = null;
+    }
+    if (existing !== null) {
+      return;
+    }
+    await this.recordDlq(envelope, topic, reason);
   }
 
   private async recordDlq(
