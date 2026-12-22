@@ -9,13 +9,13 @@ structured logging, a unified error format and OpenAPI documentation.
 
 ## Services and ports
 
-| Service              | HTTP port(s)   | Database / dependencies      | Responsibilities                                                              |
-| -------------------- | -------------- | ---------------------------- | ----------------------------------------------------------------------------- |
-| `api-gateway`        | `3010`         | —                            | Public entry point: reverse proxy, JWT identity forwarding, Socket.IO proxy, aggregated `/health`, `/metrics`, Swagger proxy |
-| `auth-service`       | `3003`         | `auth_db`, Redis, S3         | Auth/JWT/refresh, users, audit, products v1/v2, orders, chat (REST + Socket.IO), seeds, Swagger |
-| `employee-service`   | `3002`, gRPC `50051` | `employee_db`, Redis, S3, Kafka | Departments, employees, image upload, outbox events, gRPC `EmployeeService`   |
-| `task-service`       | `3004`         | `task_db`, Redis, Kafka      | Tasks, assignee validation/enrichment via gRPC, transactional outbox events   |
-| `notification-service` | `3005`       | Redis, Kafka, BullMQ         | Kafka event consumers, idempotency, BullMQ delivery, retry topics and DLQ     |
+| Service                | HTTP port(s)         | Database / dependencies         | Responsibilities                                                                                                             |
+| ---------------------- | -------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `api-gateway`          | `3010`               | —                               | Public entry point: reverse proxy, JWT identity forwarding, Socket.IO proxy, aggregated `/health`, `/metrics`, Swagger proxy |
+| `auth-service`         | `3003`               | `auth_db`, Redis, S3            | Auth/JWT/refresh, users, audit, products v1/v2, orders, chat (REST + Socket.IO), seeds, Swagger                              |
+| `employee-service`     | `3002`, gRPC `50051` | `employee_db`, Redis, S3, Kafka | Departments, employees, image upload, outbox events, gRPC `EmployeeService`                                                  |
+| `task-service`         | `3004`               | `task_db`, Redis, Kafka         | Tasks, assignee validation/enrichment via gRPC, transactional outbox events                                                  |
+| `notification-service` | `3005`               | Redis, Kafka, BullMQ            | Kafka event consumers, idempotency, BullMQ delivery, retry topics and DLQ                                                    |
 
 Infrastructure in Compose: PostgreSQL `5432` (creates `auth_db`, `employee_db`,
 `task_db` via `docker/postgres/init/01-create-databases.sql`), Redis `6379`
@@ -56,7 +56,8 @@ creates all versioned topics before services start.
   and enqueues BullMQ jobs with deterministic id
   `notification-event-<eventType>-<eventId>`. Failed jobs are routed to
   `*.retry.1..3` with configured delays and, after exhaustion, to `*.dlq`; DLQ
-  records are stored in Redis (`notification:dlq:<eventId>`) and logged.
+  records are stored in Redis (`notification:dlq:<eventId>`) with the failure reason
+  preserved and logged.
 - **Tracing**: `X-Trace-Id`/`X-Request-Id` are accepted or generated at the gateway
   and propagated through HTTP, gRPC metadata, outbox rows, Kafka headers and BullMQ
   job payloads.
@@ -125,62 +126,64 @@ Seeding also creates 15 products across five categories and two demo orders for
 All variables live in `backend/.env` (there are no per-service `.env` files; Compose
 uses `env_file: .env`).
 
-| Variable                              | Default                                                  | Purpose                                                          |
-| ------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| `PORT`                                | `3010`                                                   | Gateway HTTP port                                                |
-| `API_GATEWAY_PORT`                    | `3010`                                                   | API Gateway port                                                 |
-| `AUTH_SERVICE_PORT`                   | `3003`                                                   | Auth service HTTP port                                           |
-| `EMPLOYEE_SERVICE_PORT`               | `3002`                                                   | Employee service HTTP port                                       |
-| `TASK_SERVICE_PORT`                   | `3004`                                                   | Task service HTTP port                                           |
-| `NOTIFICATION_SERVICE_PORT`           | `3005`                                                   | Notification service HTTP port                                   |
-| `EMPLOYEE_GRPC_PORT`                  | `50051`                                                  | Employee gRPC server port                                        |
-| `AUTH_SERVICE_URL`                    | `http://localhost:3003`                                  | Gateway → auth service                                           |
-| `EMPLOYEE_SERVICE_URL`                | `http://localhost:3002`                                  | Gateway → employee service                                       |
-| `TASK_SERVICE_URL`                    | `http://localhost:3004`                                  | Gateway → task service                                           |
-| `NOTIFICATION_SERVICE_URL`            | `http://localhost:3005`                                  | Gateway → notification service                                   |
-| `EMPLOYEE_GRPC_URL`                   | `localhost:50051`                                        | Task service → employee gRPC                                     |
-| `EMPLOYEE_GRPC_DEADLINE_MS`           | `2000`                                                   | gRPC deadline for employee calls                                 |
-| `PROXY_REQUEST_TIMEOUT_MS`            | `5000`                                                   | Gateway upstream timeout                                         |
-| `INTERNAL_API_KEY`                    | change-me string                                         | Shared service-to-service and gRPC internal token                |
-| `DB_HOST`                             | `localhost`                                              | PostgreSQL host (`postgres` inside Compose)                      |
-| `DB_PORT`                             | `5432`                                                   | PostgreSQL port                                                  |
-| `DB_USERNAME`                         | `postgres`                                               | Database user                                                    |
-| `DB_PASSWORD`                         | `postgres`                                               | Database password                                                |
-| `DB_DATABASE`                         | `auth_db`                                                | Fallback database name                                           |
-| `AUTH_DB_DATABASE`                    | `auth_db`                                                | Auth service database                                            |
-| `EMPLOYEE_DB_DATABASE`                | `employee_db`                                            | Employee service database                                        |
-| `TASK_DB_DATABASE`                    | `task_db`                                                | Task service database                                            |
-| `DB_SYNCHRONIZE`                      | `true` in dev                                            | Let TypeORM create/update the schema                              |
-| `DB_LOGGING`                          | `false`                                                  | Log SQL queries                                                  |
-| `DB_POOL_MAX`                         | `20`                                                     | Connection pool size per service                                 |
-| `DB_IDLE_TIMEOUT_MS`                  | `30000`                                                  | Idle connection timeout                                          |
-| `JWT_SECRET`                          | — (required)                                             | JWT signing secret, at least 16 characters                       |
-| `JWT_EXPIRES_IN_SECONDS`              | `3600`                                                   | Access token lifetime                                            |
-| `JWT_REFRESH_EXPIRES_IN_SECONDS`      | `604800`                                                 | Refresh token lifetime                                           |
-| `CORS_ORIGIN`                         | `*`                                                      | Comma-separated allowed origins                                  |
-| `API_DOCS_PATH`                       | `api/docs`                                               | Swagger UI path                                                  |
-| `LOG_REQUESTS`                        | `true`                                                   | Structured access logs                                           |
-| `REDIS_HOST` / `REDIS_PORT` / `REDIS_DB` | `localhost` / `6379` / `0`                            | Redis connection (cache, rate limits, idempotency)               |
-| `KAFKA_ENABLED`                       | `false` (local) / `true` (Compose)                       | Enable Kafka producer/consumers                                  |
-| `KAFKA_BROKERS`                       | `localhost:9092`                                         | Comma-separated Kafka brokers                                    |
-| `KAFKA_CLIENT_ID` / `KAFKA_GROUP_ID`  | `fullstack-service` / `notification-service`             | Kafka client/group identifiers                                   |
-| `OUTBOX_ENABLED`                      | `true`                                                   | Run outbox pollers in employee/task services                     |
-| `OUTBOX_POLL_INTERVAL_MS`             | `500`                                                    | Outbox poll interval                                             |
-| `OUTBOX_BATCH_SIZE`                   | `20`                                                     | Max outbox rows per poll                                         |
-| `OUTBOX_LEASE_MS`                     | `30000`                                                  | Outbox processing lease                                          |
-| `NOTIFICATION_RETRY_DELAYS_MS`        | `1000,5000,15000`                                        | Delays for retry.1, retry.2, retry.3                             |
-| `NOTIFICATION_IDEMPOTENCY_TTL_SECONDS` | `86400`                                                 | Redis idempotency TTL                                            |
-| `ELASTICSEARCH_URL`                   | `http://localhost:9200` (example; empty disables)        | Elasticsearch base URL for log shipping                          |
-| `ELASTICSEARCH_INDEX`                 | `nestjs-logs`                                            | Elasticsearch index for structured logs                          |
-| `ELASTICSEARCH_ENABLED`               | `true` when `ELASTICSEARCH_URL` is set                   | Explicitly enable/disable Elasticsearch log shipping             |
-| `ELASTICSEARCH_FLUSH_INTERVAL_MS`     | `1000`                                                   | Log batch flush interval                                         |
-| `ELASTICSEARCH_BATCH_SIZE`            | `100`                                                    | Max log records per Elasticsearch bulk request                   |
-| `THROTTLE_TTL_MS`                     | `60000`                                                  | Rate-limit window                                                |
-| `THROTTLE_LIMIT`                      | `100`                                                    | Requests per window per IP                                       |
-| `APP_NAME`                            | `Fullstack API`                                          | Service name shown in `/`                                        |
+| Variable                                 | Default                                             | Purpose                                              |
+| ---------------------------------------- | --------------------------------------------------- | ---------------------------------------------------- |
+| `PORT`                                   | `3010`                                              | Gateway HTTP port                                    |
+| `API_GATEWAY_PORT`                       | `3010`                                              | API Gateway port                                     |
+| `AUTH_SERVICE_PORT`                      | `3003`                                              | Auth service HTTP port                               |
+| `EMPLOYEE_SERVICE_PORT`                  | `3002`                                              | Employee service HTTP port                           |
+| `TASK_SERVICE_PORT`                      | `3004`                                              | Task service HTTP port                               |
+| `NOTIFICATION_SERVICE_PORT`              | `3005`                                              | Notification service HTTP port                       |
+| `EMPLOYEE_GRPC_PORT`                     | `50051`                                             | Employee gRPC server port                            |
+| `AUTH_SERVICE_URL`                       | `http://localhost:3003`                             | Gateway → auth service                               |
+| `EMPLOYEE_SERVICE_URL`                   | `http://localhost:3002`                             | Gateway → employee service                           |
+| `TASK_SERVICE_URL`                       | `http://localhost:3004`                             | Gateway → task service                               |
+| `NOTIFICATION_SERVICE_URL`               | `http://localhost:3005`                             | Gateway → notification service                       |
+| `EMPLOYEE_GRPC_URL`                      | `localhost:50051`                                   | Task service → employee gRPC                         |
+| `EMPLOYEE_GRPC_DEADLINE_MS`              | `2000`                                              | gRPC deadline for employee calls                     |
+| `PROXY_REQUEST_TIMEOUT_MS`               | `5000`                                              | Gateway upstream timeout                             |
+| `INTERNAL_API_KEY`                       | change-me string                                    | Shared service-to-service and gRPC internal token    |
+| `DB_HOST`                                | `localhost`                                         | PostgreSQL host (`postgres` inside Compose)          |
+| `DB_PORT`                                | `5432`                                              | PostgreSQL port                                      |
+| `DB_USERNAME`                            | `postgres`                                          | Database user                                        |
+| `DB_PASSWORD`                            | `change_me` (example)                               | Database password                                    |
+| `DB_DATABASE`                            | `auth_db`                                           | Fallback database name                               |
+| `AUTH_DB_DATABASE`                       | `auth_db`                                           | Auth service database                                |
+| `EMPLOYEE_DB_DATABASE`                   | `employee_db`                                       | Employee service database                            |
+| `TASK_DB_DATABASE`                       | `task_db`                                           | Task service database                                |
+| `DB_SYNCHRONIZE`                         | `true` in dev                                       | Let TypeORM create/update the schema                 |
+| `DB_LOGGING`                             | `false`                                             | Log SQL queries                                      |
+| `DB_POOL_MAX`                            | `20`                                                | Connection pool size per service                     |
+| `DB_IDLE_TIMEOUT_MS`                     | `30000`                                             | Idle connection timeout                              |
+| `JWT_SECRET`                             | — (required)                                        | JWT signing secret, at least 16 characters           |
+| `JWT_EXPIRES_IN_SECONDS`                 | `3600`                                              | Access token lifetime                                |
+| `JWT_REFRESH_EXPIRES_IN_SECONDS`         | `604800`                                            | Refresh token lifetime                               |
+| `CORS_ORIGIN`                            | `*`                                                 | Comma-separated allowed origins                      |
+| `API_DOCS_PATH`                          | `api/docs`                                          | Swagger UI path                                      |
+| `LOG_REQUESTS`                           | `true`                                              | Structured access logs                               |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_DB` | `localhost` / `6379` / `0`                          | Redis connection (cache, rate limits, idempotency)   |
+| `KAFKA_ENABLED`                          | `false` (local) / `true` (Compose)                  | Enable Kafka producer/consumers                      |
+| `KAFKA_BROKERS`                          | `localhost:9092`                                    | Comma-separated Kafka brokers                        |
+| `KAFKA_CLIENT_ID` / `KAFKA_GROUP_ID`     | `fullstack-service` / `notification-service`        | Kafka client/group identifiers                       |
+| `OUTBOX_ENABLED`                         | `true`                                              | Run outbox pollers in employee/task services         |
+| `OUTBOX_POLL_INTERVAL_MS`                | `500`                                               | Outbox poll interval                                 |
+| `OUTBOX_BATCH_SIZE`                      | `20`                                                | Max outbox rows per poll                             |
+| `OUTBOX_LEASE_MS`                        | `30000`                                             | Outbox processing lease                              |
+| `NOTIFICATION_RETRY_DELAYS_MS`           | `1000,5000,15000`                                   | Delays for retry.1, retry.2, retry.3                 |
+| `NOTIFICATION_IDEMPOTENCY_TTL_SECONDS`   | `86400`                                             | Redis idempotency TTL                                |
+| `ELASTICSEARCH_URL`                      | `http://localhost:9200` (example; empty disables)   | Elasticsearch base URL for log shipping              |
+| `ELASTICSEARCH_INDEX`                    | `nestjs-logs`                                       | Elasticsearch index for structured logs              |
+| `ELASTICSEARCH_ENABLED`                  | `true` (example / Compose; default when URL is set) | Explicitly enable/disable Elasticsearch log shipping |
+| `ELASTICSEARCH_FLUSH_INTERVAL_MS`        | `1000`                                              | Log batch flush interval                             |
+| `ELASTICSEARCH_BATCH_SIZE`               | `100`                                               | Max log records per Elasticsearch bulk request       |
+| `THROTTLE_TTL_MS`                        | `60000`                                             | Rate-limit window                                    |
+| `THROTTLE_LIMIT`                         | `100`                                               | Requests per window per IP                           |
+| `APP_NAME`                               | `Fullstack API`                                     | Service name shown in `/`                            |
 
-`DB_SYNCHRONIZE=true` is convenient for development and tests. Use migrations and
-`DB_SYNCHRONIZE=false` in production.
+Database variables are required only for the DB-backed services (`auth-service`,
+`employee-service`, `task-service`); `api-gateway` and `notification-service` do not
+connect to PostgreSQL. `DB_SYNCHRONIZE=true` is convenient for development and tests.
+Use migrations and `DB_SYNCHRONIZE=false` in production.
 
 ## Project structure
 
@@ -267,14 +270,14 @@ the gateway.
 
 ### Gateway routing
 
-| Public path / protocol                                                                                                                               | Target service        |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `/api/v1/auth/*`, `/api/v1/users/*`, `/api/v1/audit-logs/*`, `/api/v1/products/*`, `/api/v2/products/*`, `/api/v1/orders/*`, `/api/v1/chat/*`, `/api/v1/health/redis`, `/api/docs*` | `auth-service`        |
-| `/api/v1/departments/*`, `/api/v1/employees/*`                                                                                                       | `employee-service`    |
-| `/api/v1/tasks/*`                                                                                                                                    | `task-service`        |
-| `/api/v1/notifications/*`                                                                                                                            | `notification-service` |
-| `/socket.io` (HTTP polling + WebSocket upgrade)                                                                                                      | `auth-service`        |
-| `/`, `/health`, `/metrics`                                                                                                                           | `api-gateway` (own)   |
+| Public path / protocol                                                                                                                                                              | Target service         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `/api/v1/auth/*`, `/api/v1/users/*`, `/api/v1/audit-logs/*`, `/api/v1/products/*`, `/api/v2/products/*`, `/api/v1/orders/*`, `/api/v1/chat/*`, `/api/v1/health/redis`, `/api/docs*` | `auth-service`         |
+| `/api/v1/departments/*`, `/api/v1/employees/*`                                                                                                                                      | `employee-service`     |
+| `/api/v1/tasks/*`                                                                                                                                                                   | `task-service`         |
+| `/api/v1/notifications/*`                                                                                                                                                           | `notification-service` |
+| `/socket.io` (HTTP polling + WebSocket upgrade)                                                                                                                                     | `auth-service`         |
+| `/`, `/health`, `/metrics`                                                                                                                                                          | `api-gateway` (own)    |
 
 ### Versioning
 
@@ -284,12 +287,12 @@ the gateway.
 
 ### System
 
-| Method | Path       | Auth | Description                                                              |
-| ------ | ---------- | ---- | ------------------------------------------------------------------------ |
-| GET    | `/`        | —    | Gateway metadata, configured service URLs and API versions               |
-| GET    | `/health`  | —    | Terminus aggregate health (`200` if all services up, `503` if degraded)  |
-| GET    | `/metrics` | —    | Prometheus metrics (version-neutral)                                     |
-| GET    | `/api/docs`, `/api/docs-json` | — | Swagger UI / OpenAPI JSON proxied to `auth-service`        |
+| Method | Path                          | Auth | Description                                                             |
+| ------ | ----------------------------- | ---- | ----------------------------------------------------------------------- |
+| GET    | `/`                           | —    | Gateway metadata, configured service URLs and API versions              |
+| GET    | `/health`                     | —    | Terminus aggregate health (`200` if all services up, `503` if degraded) |
+| GET    | `/metrics`                    | —    | Prometheus metrics (version-neutral)                                    |
+| GET    | `/api/docs`, `/api/docs-json` | —    | Swagger UI / OpenAPI JSON proxied to `auth-service`                     |
 
 Per-service `/health` endpoints check their own dependencies (auth: DB/Redis;
 employee: DB/Redis/Kafka; task: DB/Redis/Kafka; notification: Redis/Kafka).

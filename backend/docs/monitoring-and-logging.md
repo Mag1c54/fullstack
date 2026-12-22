@@ -25,25 +25,26 @@
 
 Все сервисы поднимаются одним `docker compose up -d` из `backend/`:
 
-| Сервис               | Контейнер             | Порт на хосте  | Назначение                                  |
-| -------------------- | --------------------- | -------------- | ------------------------------------------- |
-| API Gateway          | `api_gateway`         | `3010`         | Публичный API, `/health` и `/metrics`       |
-| Auth Service         | `auth_service`        | `3003` (внутр.)| Auth, users, products, orders, chat, audit  |
-| Employee Service     | `employee_service`    | `3002`, gRPC `50051` (внутр.) | Departments, employees, gRPC  |
-| Task Service         | `task_service`        | `3004` (внутр.)| Tasks, gRPC-клиент, outbox                  |
-| Notification Service | `notification_service`| `3005` (внутр.)| Kafka consumer, BullMQ, retry/DLQ           |
-| Kafka + Zookeeper    | `kafka`, `zookeeper`  | `9092`         | События + `kafka-init`                      |
-| PostgreSQL           | `postgres_db`         | `5432`         | БД `auth_db`, `employee_db`, `task_db`      |
-| pgAdmin              | `pgadmin`             | `5050`         | Веб-клиент БД                               |
-| Redis                | `redis_cache`         | `6379`         | Кэш, очереди, refresh-токены, идемпотентность |
-| Prometheus           | `prometheus`          | `9090`         | Сбор метрик                                 |
-| Grafana              | `grafana`             | `3001`         | Дашборды                                    |
-| Elasticsearch        | `elasticsearch`       | `9200`         | Хранение логов                              |
-| Kibana               | `kibana`              | `5601`         | Поиск и анализ логов                        |
+| Сервис               | Контейнер              | Порт на хосте                 | Назначение                                    |
+| -------------------- | ---------------------- | ----------------------------- | --------------------------------------------- |
+| API Gateway          | `api_gateway`          | `3010`                        | Публичный API, `/health` и `/metrics`         |
+| Auth Service         | `auth_service`         | `3003` (внутр.)               | Auth, users, products, orders, chat, audit    |
+| Employee Service     | `employee_service`     | `3002`, gRPC `50051` (внутр.) | Departments, employees, gRPC                  |
+| Task Service         | `task_service`         | `3004` (внутр.)               | Tasks, gRPC-клиент, outbox                    |
+| Notification Service | `notification_service` | `3005` (внутр.)               | Kafka consumer, BullMQ, retry/DLQ             |
+| Kafka + Zookeeper    | `kafka`, `zookeeper`   | `9092`                        | События + `kafka-init`                        |
+| PostgreSQL           | `postgres_db`          | `5432`                        | БД `auth_db`, `employee_db`, `task_db`        |
+| pgAdmin              | `pgadmin`              | `5050`                        | Веб-клиент БД                                 |
+| Redis                | `redis_cache`          | `6379`                        | Кэш, очереди, refresh-токены, идемпотентность |
+| Prometheus           | `prometheus`           | `9090`                        | Сбор метрик                                   |
+| Grafana              | `grafana`              | `3001`                        | Дашборды                                      |
+| Elasticsearch        | `elasticsearch`        | `9200`                        | Хранение логов                                |
+| Kibana               | `kibana`               | `5601`                        | Поиск и анализ логов                          |
 
 Сервисы читают общий `backend/.env` (`env_file: .env`), а в `docker-compose.yml`
 переопределяют сетевые адреса: `ELASTICSEARCH_URL=http://elasticsearch:9200`,
-`ELASTICSEARCH_INDEX=nestjs-logs`, `KAFKA_BROKERS=kafka:29092` и т.д. Внутри
+`ELASTICSEARCH_INDEX=nestjs-logs`, `ELASTICSEARCH_ENABLED=true`,
+`KAFKA_BROKERS=kafka:29092` и т.д. Внутри
 Compose-сети обращение к Elasticsearch/сервисам идёт по имени сервиса, а не по
 `localhost`. Prometheus обращается к `api-gateway:3010`.
 
@@ -154,17 +155,17 @@ Filebeat/Logstash на этом этапе не используются; при
 
 Переменные окружения:
 
-| Переменная                        | По умолчанию                             | Назначение                                                    |
-| --------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
-| `ELASTICSEARCH_URL`               | `http://localhost:9200` в `.env.example` | Базовый URL Elasticsearch; пустое значение отключает отправку |
-| `ELASTICSEARCH_INDEX`             | `nestjs-logs`                            | Индекс для логов                                              |
-| `ELASTICSEARCH_ENABLED`           | `true`, если `ELASTICSEARCH_URL` не пуст | Явное включение/выключение отправки логов                     |
-| `ELASTICSEARCH_FLUSH_INTERVAL_MS` | `1000`                                   | Интервал сброса очереди логов                                 |
-| `ELASTICSEARCH_BATCH_SIZE`        | `100`                                    | Максимум записей в одном bulk-запросе                         |
+| Переменная                        | По умолчанию                                                                             | Назначение                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `ELASTICSEARCH_URL`               | `http://localhost:9200` в `.env.example`                                                 | Базовый URL Elasticsearch; пустое значение отключает отправку |
+| `ELASTICSEARCH_INDEX`             | `nestjs-logs`                                                                            | Индекс для логов                                              |
+| `ELASTICSEARCH_ENABLED`           | `true` в `.env.example` и Compose; по умолчанию `true`, если `ELASTICSEARCH_URL` не пуст | Явное включение/выключение отправки логов                     |
+| `ELASTICSEARCH_FLUSH_INTERVAL_MS` | `1000`                                                                                   | Интервал сброса очереди логов                                 |
+| `ELASTICSEARCH_BATCH_SIZE`        | `100`                                                                                    | Максимум записей в одном bulk-запросе                         |
 
 В Docker Compose для всех сервисов `ELASTICSEARCH_URL` принудительно равен
-`http://elasticsearch:9200`; при запуске `npm run start:auth` (и других сервисов) на хосте
-можно использовать `http://localhost:9200`.
+`http://elasticsearch:9200`, а `ELASTICSEARCH_ENABLED=true`; при запуске `npm run start:auth`
+(и других сервисов) на хосте можно использовать `http://localhost:9200`.
 
 Проверка:
 

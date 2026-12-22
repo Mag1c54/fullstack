@@ -27,8 +27,8 @@
 - Real-time: Socket.IO namespace `/chat`, path `/socket.io` (gateway проксирует polling и WebSocket upgrade в `auth-service`). Handshake: `auth: { token: <accessToken> }` (или `Authorization: Bearer <token>`). Токен проверяется JWT + активность пользователя; при истечении токена сокет принудительно отключается, деактивированный пользователь теряет доступ. CORS сокетов использует тот же `CORS_ORIGIN`.
 - Межсервисное взаимодействие: `task-service` валидирует/обогащает назначенного сотрудника через gRPC `EmployeeService` (`libs/contracts/grpc/employee/employee.proto`, metadata `x-internal-token` + `x-trace-id`, deadline `2000ms`); `NOT_FOUND → 404`, `DEADLINE_EXCEEDED`/`UNAVAILABLE → 503`, прочие ошибки → `502`. Ответы задач содержат вычисляемое поле `assignedEmployee` (сводка сотрудника), если сотрудник найден; при недоступности employee-service чтение деградирует без ошибки.
 - События: `employee-service` и `task-service` пишут `OutboxEvent` в транзакции с мутацией и публикуют в Kafka версионированные топики `employee.created|updated|deleted.v1` и `task.created|updated|deleted.v1` (плюс `*.retry.1..3` и `*.dlq`, 3 партиции; автосоздание топиков в Kafka выключено).
-Outbox-поллер забирает строки с блокировкой `pessimistic_write` + `SKIP LOCKED`. Конверт: `{ eventId, eventType, version, occurredAt, traceId, payload }`.
-- Уведомления: `notification-service` читает base/retry/DLQ топики, дедуплицирует через Redis `SET NX` (`notification:event:<eventId>`), ставит BullMQ job с детерминированным `jobId = notification-event-<eventType>-<eventId>`; ошибки доставки уходят в `retry.1..3` с задержками, после исчерпания — в `*.dlq` с записью в Redis `notification:dlq:<eventId>` и логом.
+  Outbox-поллер забирает строки с блокировкой `pessimistic_write` + `SKIP LOCKED` и сортировкой по `"createdAt"`. Конверт: `{ eventId, eventType, version, occurredAt, traceId, payload }`.
+- Уведомления: `notification-service` читает base/retry/DLQ топики, дедуплицирует через Redis `SET NX` (`notification:event:<eventId>`), ставит BullMQ job с детерминированным `jobId = notification-event-<eventType>-<eventId>`; ошибки доставки уходят в `retry.1..3` с задержками, после исчерпания — в `*.dlq` с записью в Redis `notification:dlq:<eventId>` (причина ошибки сохраняется, повторное чтение DLQ её не перезаписывает) и логом.
 
 ## Обёртки ответов (важно для фронта!)
 
@@ -66,8 +66,9 @@ Outbox-поллер забирает строки с блокировкой `pes
   `api-gateway:3010`), Grafana `:3001` (`admin`/`admin`, provisioned datasource
   `http://prometheus:9090` и dashboard `NestJS Overview`), Elasticsearch `:9200`,
   Kibana `:5601`. Подробнее — `backend/docs/monitoring-and-logging.md`. В Compose для
-  сервисов задан `ELASTICSEARCH_URL=http://elasticsearch:9200`; пустой
-  `ELASTICSEARCH_URL` отключает отправку логов, не ломая приложение.
+  сервисов заданы `ELASTICSEARCH_URL=http://elasticsearch:9200` и
+  `ELASTICSEARCH_ENABLED=true`; пустой `ELASTICSEARCH_URL` или `ELASTICSEARCH_ENABLED=false`
+  отключает отправку логов, не ломая приложение.
 - Kibana: Data View `nestjs-logs`, time field `timestamp` или `@timestamp`; запросы
   `event: employee.created`, `level: error`, `event: http.error`.
 
