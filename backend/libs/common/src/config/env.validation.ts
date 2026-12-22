@@ -9,6 +9,19 @@
   'REDIS_PORT',
 ] as const;
 
+const DATABASE_KEYS: ReadonlySet<string> = new Set([
+  'DB_HOST',
+  'DB_PORT',
+  'DB_USERNAME',
+  'DB_PASSWORD',
+  'DB_DATABASE',
+]);
+
+export interface EnvironmentValidationOptions {
+  /** Services without a database (api-gateway, notification-service) skip DB_* checks. */
+  requireDatabase?: boolean;
+}
+
 function asString(value: unknown): string {
   if (typeof value === 'string') {
     return value;
@@ -40,10 +53,15 @@ function validatePort(
  */
 export function validateEnvironment(
   config: Record<string, unknown>,
+  options: EnvironmentValidationOptions = {},
 ): Record<string, unknown> {
   const errors: string[] = [];
+  const requiredKeys =
+    options.requireDatabase === false
+      ? REQUIRED_KEYS.filter((key) => !DATABASE_KEYS.has(key))
+      : REQUIRED_KEYS;
 
-  for (const key of REQUIRED_KEYS) {
+  for (const key of requiredKeys) {
     const value = config[key];
     if (asString(value).trim() === '') {
       errors.push(`${key} is required`);
@@ -65,9 +83,19 @@ export function validateEnvironment(
   const redisPort = validatePort(config.REDIS_PORT, 'REDIS_PORT', 6379, errors);
   validatePort(config.API_GATEWAY_PORT, 'API_GATEWAY_PORT', 3010, errors);
   validatePort(config.AUTH_SERVICE_PORT, 'AUTH_SERVICE_PORT', 3003, errors);
-  validatePort(config.EMPLOYEE_SERVICE_PORT, 'EMPLOYEE_SERVICE_PORT', 3002, errors);
+  validatePort(
+    config.EMPLOYEE_SERVICE_PORT,
+    'EMPLOYEE_SERVICE_PORT',
+    3002,
+    errors,
+  );
   validatePort(config.TASK_SERVICE_PORT, 'TASK_SERVICE_PORT', 3004, errors);
-  validatePort(config.NOTIFICATION_SERVICE_PORT, 'NOTIFICATION_SERVICE_PORT', 3005, errors);
+  validatePort(
+    config.NOTIFICATION_SERVICE_PORT,
+    'NOTIFICATION_SERVICE_PORT',
+    3005,
+    errors,
+  );
   validatePort(config.EMPLOYEE_GRPC_PORT, 'EMPLOYEE_GRPC_PORT', 50051, errors);
 
   const jwtExpiresIn = Number(config.JWT_EXPIRES_IN_SECONDS ?? 3600);
@@ -75,7 +103,9 @@ export function validateEnvironment(
     errors.push('JWT_EXPIRES_IN_SECONDS must be a positive integer');
   }
 
-  const jwtRefreshExpiresIn = Number(config.JWT_REFRESH_EXPIRES_IN_SECONDS ?? 604800);
+  const jwtRefreshExpiresIn = Number(
+    config.JWT_REFRESH_EXPIRES_IN_SECONDS ?? 604800,
+  );
   if (!Number.isInteger(jwtRefreshExpiresIn) || jwtRefreshExpiresIn <= 0) {
     errors.push('JWT_REFRESH_EXPIRES_IN_SECONDS must be a positive integer');
   }

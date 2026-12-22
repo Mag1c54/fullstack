@@ -1,4 +1,8 @@
-import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import {
+  Module,
+  type MiddlewareConsumer,
+  type NestModule,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { TerminusModule } from '@nestjs/terminus';
 import { applyCommonMiddleware } from '@app/common/bootstrap/configure-middleware.js';
@@ -21,7 +25,8 @@ import { ObserveModule } from './observe.js';
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
-      validate: validateEnvironment,
+      validate: (config) =>
+        validateEnvironment(config, { requireDatabase: false }),
       envFilePath: ['.env'],
     }),
     LoggingModule,

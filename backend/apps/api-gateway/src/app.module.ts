@@ -1,4 +1,8 @@
-import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import {
+  Module,
+  type MiddlewareConsumer,
+  type NestModule,
+} from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { HttpModule } from '@nestjs/axios';
@@ -26,7 +30,8 @@ import { ObserveModule } from './observe.js';
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
-      validate: validateEnvironment,
+      validate: (config) =>
+        validateEnvironment(config, { requireDatabase: false }),
       envFilePath: ['.env'],
     }),
     LoggingModule,
