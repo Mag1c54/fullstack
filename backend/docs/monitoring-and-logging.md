@@ -33,6 +33,7 @@
 | Task Service         | `task_service`         | `3004` (внутр.)               | Tasks, gRPC-клиент, outbox                    |
 | Notification Service | `notification_service` | `3005` (внутр.)               | Kafka consumer, BullMQ, retry/DLQ             |
 | Kafka + Zookeeper    | `kafka`, `zookeeper`   | `9092`                        | События + `kafka-init`                        |
+| Kafka UI             | `kafka_ui`             | `8080`                        | Просмотр топиков, сообщений и consumer groups |
 | PostgreSQL           | `postgres_db`          | `5432`                        | БД `auth_db`, `employee_db`, `task_db`        |
 | pgAdmin              | `pgadmin`              | `5050`                        | Веб-клиент БД                                 |
 | Redis                | `redis_cache`          | `6379`                        | Кэш, очереди, refresh-токены, идемпотентность |
@@ -47,6 +48,41 @@
 `KAFKA_BROKERS=kafka:29092` и т.д. Внутри
 Compose-сети обращение к Elasticsearch/сервисам идёт по имени сервиса, а не по
 `localhost`. Prometheus обращается к `api-gateway:3010`.
+
+## Kafka UI
+
+- URL: `http://localhost:8080` — образ `kafbat/kafka-ui` (поддерживаемый форк
+  Provectus Kafka UI), контейнер `kafka_ui`.
+- Кластер `local` подключается к `kafka:29092` — внутреннему listener'у брокера.
+  Для хостовых клиентов (`npm run start:*`, `KAFKA_BROKERS=localhost:9092`) используется
+  отдельный advertised listener `localhost:9092`; Kafka UI работает внутри Compose-сети,
+  поэтому `localhost:9092` там указывать нельзя.
+- В UI доступны топики, сообщения (ключ/заголовки/JSON-value), consumer groups и отправка
+  тестовых сообщений. Топики events: `employee.created|updated|deleted.v1`,
+  `task.created|updated|deleted.v1`, а также `*.retry.1..3` и `*.dlq`.
+- Автосоздание топиков в Kafka выключено (`KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`);
+  список создаёт one-shot `kafka-init` при старте Compose. Если топиков нет или сервисы
+  падают с `UNKNOWN_TOPIC_OR_BROKER`, проверьте `docker compose logs kafka-init`.
+
+Если события не появляются в Kafka UI или уведомления не доставляются:
+
+1. Для сервисов, запущенных на хосте (`npm run start:employee|task|notification`),
+   проверьте `KAFKA_ENABLED=true` в `backend/.env` и `KAFKA_BROKERS=localhost:9092`.
+   В Compose эти переменные переопределены на `KAFKA_ENABLED=true` и `kafka:29092`.
+   При `KAFKA_ENABLED=false` в логах будет `Kafka is disabled`, а строки outbox
+   останутся неопубликованными.
+2. `docker compose ps` — `kafka` должен быть `healthy`, `kafka-init` — `exited (0)`.
+3. `docker compose logs -f kafka-init kafka` — ошибки создания топиков/брокера.
+4. В логах `employee-service`/`task-service` ищите события `outbox.published` /
+   `outbox.publish_failed`; в `notification-service` — `kafka.consumer.started`.
+5. Для Kafka UI проверьте подключение: `docker compose logs kafka-ui`.
+
+```bash
+# список топиков и сообщений из консоли
+docker compose exec kafka kafka-topics --bootstrap-server localhost:29092 --list
+docker compose exec kafka kafka-console-consumer --bootstrap-server localhost:29092 \
+  --topic employee.created.v1 --from-beginning --max-messages 5
+```
 
 ## Prometheus и метрики NestJS
 
@@ -92,7 +128,7 @@ scrape_configs:
 1. `docker compose up -d`
 2. `docker ps` — должны быть запущены `api_gateway`, `auth_service`, `employee_service`,
    `task_service`, `notification_service`, `postgres_db`, `redis_cache`, `kafka`,
-   `zookeeper`, `pgadmin`, `prometheus`, `grafana`, `elasticsearch`, `kibana`.
+   `zookeeper`, `kafka_ui`, `pgadmin`, `prometheus`, `grafana`, `elasticsearch`, `kibana`.
 3. `http://localhost:9090` → **Status → Targets** → `api-gateway` в состоянии `UP`.
 4. `curl http://localhost:3010/metrics` — должны быть строки `process_cpu_user_seconds_total`,
    `process_resident_memory_bytes`, `http_requests_total` и др.

@@ -20,7 +20,8 @@ structured logging, a unified error format and OpenAPI documentation.
 Infrastructure in Compose: PostgreSQL `5432` (creates `auth_db`, `employee_db`,
 `task_db` via `docker/postgres/init/01-create-databases.sql`), Redis `6379`
 (`volatile-lru`), Zookeeper `2181`, Kafka `9092` and one-shot `kafka-init` that
-creates all versioned topics before services start.
+creates all versioned topics before services start, plus Kafka UI on `8080`
+(`kafbat/kafka-ui`, cluster `local` → `kafka:29092`).
 
 ## How services communicate
 
@@ -104,8 +105,8 @@ whole stack with `docker compose up --build`, each container runs its own servic
 from the same multi-stage `Dockerfile` and only the gateway publishes port `3010`.
 
 > `docker compose up` exposes PostgreSQL on `5432`, Redis on `6379`, Kafka on `9092`,
-> pgAdmin on `5050`, Prometheus on `9090`, Grafana on `3001`, Elasticsearch on `9200`
-> and Kibana on `5601`. See
+> Kafka UI on `8080`, pgAdmin on `5050`, Prometheus on `9090`, Grafana on `3001`,
+> Elasticsearch on `9200` and Kibana on `5601`. See
 > [`docs/monitoring-and-logging.md`](./docs/monitoring-and-logging.md) for the monitoring
 > and logging setup.
 
@@ -162,7 +163,7 @@ uses `env_file: .env`).
 | `API_DOCS_PATH`                          | `api/docs`                                          | Swagger UI path                                      |
 | `LOG_REQUESTS`                           | `true`                                              | Structured access logs                               |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_DB` | `localhost` / `6379` / `0`                          | Redis connection (cache, rate limits, idempotency)   |
-| `KAFKA_ENABLED`                          | `false` (local) / `true` (Compose)                  | Enable Kafka producer/consumers                      |
+| `KAFKA_ENABLED`                          | `true` (example / Compose)                          | Enable Kafka producer/consumers                      |
 | `KAFKA_BROKERS`                          | `localhost:9092`                                    | Comma-separated Kafka brokers                        |
 | `KAFKA_CLIENT_ID` / `KAFKA_GROUP_ID`     | `fullstack-service` / `notification-service`        | Kafka client/group identifiers                       |
 | `OUTBOX_ENABLED`                         | `true`                                              | Run outbox pollers in employee/task services         |
@@ -184,6 +185,9 @@ Database variables are required only for the DB-backed services (`auth-service`,
 `employee-service`, `task-service`); `api-gateway` and `notification-service` do not
 connect to PostgreSQL. `DB_SYNCHRONIZE=true` is convenient for development and tests.
 Use migrations and `DB_SYNCHRONIZE=false` in production.
+
+`KAFKA_ENABLED=false` disables Kafka producer/consumers (services still start and log
+`Kafka is disabled`, but outbox rows are not published); Compose forces it to `true`.
 
 ## Project structure
 
@@ -506,11 +510,12 @@ error mapping and notification idempotency/retry/DLQ handling.
 
 ## Observability
 
-### Prometheus, Grafana, Elasticsearch and Kibana
+### Prometheus, Grafana, Kafka UI, Elasticsearch and Kibana
 
-Docker Compose starts Prometheus (`http://localhost:9090`), Grafana (`http://localhost:3001`,
-`admin` / `admin`), Elasticsearch (`http://localhost:9200`) and Kibana
-(`http://localhost:5601`). Detailed instructions and troubleshooting live in
+Docker Compose starts Kafka UI (`http://localhost:8080`), Prometheus
+(`http://localhost:9090`), Grafana (`http://localhost:3001`, `admin` / `admin`),
+Elasticsearch (`http://localhost:9200`) and Kibana (`http://localhost:5601`).
+Detailed instructions and troubleshooting live in
 [`docs/monitoring-and-logging.md`](./docs/monitoring-and-logging.md).
 
 - `GET /metrics` is version-neutral, public and unthrottled on every service
@@ -521,6 +526,12 @@ Docker Compose starts Prometheus (`http://localhost:9090`), Grafana (`http://loc
   - `http_request_errors_total{method,route,status_code,error_type}` (`4xx`/`5xx`)
   - `http_requests_in_flight`
   - `app_uptime_seconds`
+- Kafka UI (`http://localhost:8080`, container `kafka_ui`) connects to the internal
+  broker listener `kafka:29092`. Use it to inspect event topics
+  (`employee.*.v1`, `task.*.v1`, `*.retry.1..3`, `*.dlq`), message keys/headers/JSON
+  envelopes, consumer groups and to send test messages. When running services on the
+  host, keep `KAFKA_ENABLED=true` and `KAFKA_BROKERS=localhost:9092` in `backend/.env`;
+  otherwise outbox rows stay unpublished while Kafka is healthy.
 - Prometheus scrapes `api-gateway:3010/metrics` every 5s
   (`monitoring/prometheus/prometheus.yml`).
 - Grafana provisioning defines the `Prometheus` data source (`http://prometheus:9090`) and

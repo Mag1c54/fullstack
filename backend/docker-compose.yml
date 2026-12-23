@@ -114,6 +114,22 @@ services:
     entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
     restart: "no"
 
+  kafka-ui:
+    container_name: kafka_ui
+    image: kafbat/kafka-ui:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+    depends_on:
+      kafka:
+        condition: service_healthy
+      zookeeper:
+        condition: service_healthy
+
   auth-service:
     container_name: auth_service
     build: &app_build

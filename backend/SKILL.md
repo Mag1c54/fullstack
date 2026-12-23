@@ -62,13 +62,19 @@
 - Docker Compose (`backend/docker-compose.yml`): сервисы `api-gateway`, `auth-service`,
   `employee-service`, `task-service`, `notification-service` (только gateway публикует
   `3010`), `postgres` (БД `auth_db`, `employee_db`, `task_db`), `redis`,
-  `zookeeper`, `kafka` + `kafka-init`, Prometheus `:9090` (target
+  `zookeeper`, `kafka` + `kafka-init`, Kafka UI `:8080` (cluster `local`,
+  `kafka:29092`), Prometheus `:9090` (target
   `api-gateway:3010`), Grafana `:3001` (`admin`/`admin`, provisioned datasource
   `http://prometheus:9090` и dashboard `NestJS Overview`), Elasticsearch `:9200`,
   Kibana `:5601`. Подробнее — `backend/docs/monitoring-and-logging.md`. В Compose для
   сервисов заданы `ELASTICSEARCH_URL=http://elasticsearch:9200` и
   `ELASTICSEARCH_ENABLED=true`; пустой `ELASTICSEARCH_URL` или `ELASTICSEARCH_ENABLED=false`
   отключает отправку логов, не ломая приложение.
+- Kafka UI: `http://localhost:8080` (cluster `local`, bootstrap `kafka:29092` внутри
+  Compose), топики `employee.*.v1`, `task.*.v1`, `*.retry.1..3`, `*.dlq`, сообщения и
+  consumer groups. Для сервисов, запущенных на хосте, в `backend/.env` должно быть
+  `KAFKA_ENABLED=true` и `KAFKA_BROKERS=localhost:9092`, иначе Kafka-продюсер/консьюмер
+  отключены и outbox не публикуется.
 - Kibana: Data View `nestjs-logs`, time field `timestamp` или `@timestamp`; запросы
   `event: employee.created`, `level: error`, `event: http.error`.
 
