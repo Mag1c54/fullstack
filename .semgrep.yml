@@ -17,10 +17,10 @@ rules:
     languages: [javascript, typescript]
     message: Do not disable TLS certificate verification (rejectUnauthorized false).
     severity: ERROR
-    pattern: rejectUnauthorized: false
+    pattern: "rejectUnauthorized: false"
 
   - id: no-jwt-ignore-expiration
     languages: [javascript, typescript]
     message: Do not disable JWT expiration checks.
     severity: ERROR
-    pattern: ignoreExpiration: true
+    pattern: "ignoreExpiration: true"
