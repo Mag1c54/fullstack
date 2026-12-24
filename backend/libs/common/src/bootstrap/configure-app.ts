@@ -11,6 +11,7 @@ import { Reflector } from '@nestjs/core';
 import helmet from 'helmet';
 import { ConfiguredSocketIoAdapter } from '../common/adapters/socket-io.adapter.js';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter.js';
+import { buildCorsPolicy } from '../common/security/cors.js';
 import { setupSwagger } from '../config/swagger.config.js';
 
 export interface ConfigureAppOptions {
@@ -62,12 +63,17 @@ export async function configureApp(
   app.getHttpAdapter().getInstance().disable('x-powered-by');
 
   const corsOrigins = configService.getOrThrow<string[]>('app.corsOrigins');
+  const corsPolicy = buildCorsPolicy(corsOrigins);
   app.use(helmet({ contentSecurityPolicy: false }));
   app.enableCors({
-    origin: corsOrigins.includes('*') ? true : corsOrigins,
-    credentials: true,
+    ...corsPolicy,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Trace-Id'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Request-Id',
+      'X-Trace-Id',
+    ],
     exposedHeaders: ['X-Request-Id', 'X-Trace-Id'],
   });
 

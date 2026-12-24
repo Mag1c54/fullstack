@@ -58,6 +58,9 @@ describe('System endpoints (e2e)', () => {
     expect(response.headers['access-control-allow-origin']).toBe(
       'http://example.com',
     );
+    expect(
+      response.headers['access-control-allow-credentials'],
+    ).toBeUndefined();
   });
 
   it('exposes Prometheus metrics on the version-neutral /metrics endpoint', async () => {
