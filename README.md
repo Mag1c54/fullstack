@@ -44,6 +44,9 @@ npm run dev              # http://localhost:5173, прокси /api, /health, /s
 [`frontend/SKILL.md`](./frontend/SKILL.md), [`backend/README.md`](./backend/README.md) и
 [`backend/SKILL.md`](./backend/SKILL.md).
 
+Анализ уязвимостей, сканеры (SonarQube, Semgrep, CodeQL, Gitleaks, AppScreener) и
+рекомендации по безопасности — в [`docs/security.md`](./docs/security.md).
+
 ## Структура репозитория
 
 ```text
@@ -51,7 +54,12 @@ npm run dev              # http://localhost:5173, прокси /api, /health, /s
 ├── .husky/                  git hooks: pre-commit, commit-msg, pre-push
 ├── .lintstagedrc.mjs        форматирование и линт только затронутых файлов
 ├── commitlint.config.mjs    правила conventional commits
-├── package.json             корневые scripts: lint / test / build / format
+├── package.json             корневые scripts: lint / test / build / format / security:audit
+├── sonar-project.properties настройки SonarQube
+├── docker-compose.sonarqube.yml локальный SonarQube + scanner
+├── .semgrep.yml, .gitleaks.toml правила SAST/secret-сканирования
+├── .github/                 CI (security.yml) и dependabot
+├── docs/security.md         обзор безопасности и запуск сканеров
 ├── AGENTS.md                краткие правила для агентов
 ├── backend/                 NestJS monorepo (свой package.json, lockfile, node_modules)
 │   ├── nest-cli.json        проекты apps/* и libs/*

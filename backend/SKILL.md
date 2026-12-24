@@ -22,8 +22,10 @@
 - Auth: `Authorization: Bearer <accessToken>`.
   `POST /api/v1/auth/login|register|refresh` → `{ accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn, user }`.
   `POST /api/v1/auth/logout` (JWT) отзывает refresh-токен.
+  `POST /api/v1/auth/forgot-password` и `reset-password` ограничены 10 запросами за 15 минут на IP;
+  код сброса живёт 10 минут и аннулируется после 5 неверных попыток; `devCode` возвращается только в development/test.
 - Ошибки единые: `{ statusCode, error, message: string | string[], path, method, timestamp, requestId, traceId }`.
-- CORS: `CORS_ORIGIN` (в dev `*` или `http://localhost:5173`). Vite проксирует `/api`, `/health` и `/socket.io` (WebSocket) на `:3010`.
+- CORS: `CORS_ORIGIN` (в dev `*` или `http://localhost:5173`). При `*` credentials отключены; для явного allow-list — включены. Vite проксирует `/api`, `/health` и `/socket.io` (WebSocket) на `:3010`.
 - Real-time: Socket.IO namespace `/chat`, path `/socket.io` (gateway проксирует polling и WebSocket upgrade в `auth-service`). Handshake: `auth: { token: <accessToken> }` (или `Authorization: Bearer <token>`). Токен проверяется JWT + активность пользователя; при истечении токена сокет принудительно отключается, деактивированный пользователь теряет доступ. CORS сокетов использует тот же `CORS_ORIGIN`.
 - Межсервисное взаимодействие: `task-service` валидирует/обогащает назначенного сотрудника через gRPC `EmployeeService` (`libs/contracts/grpc/employee/employee.proto`, metadata `x-internal-token` + `x-trace-id`, deadline `2000ms`); `NOT_FOUND → 404`, `DEADLINE_EXCEEDED`/`UNAVAILABLE → 503`, прочие ошибки → `502`. Ответы задач содержат вычисляемое поле `assignedEmployee` (сводка сотрудника), если сотрудник найден; при недоступности employee-service чтение деградирует без ошибки.
 - События: `employee-service` и `task-service` пишут `OutboxEvent` в транзакции с мутацией и публикуют в Kafka версионированные топики `employee.created|updated|deleted.v1` и `task.created|updated|deleted.v1` (плюс `*.retry.1..3` и `*.dlq`, 3 партиции; автосоздание топиков в Kafka выключено).
@@ -40,7 +42,7 @@
 | `departments`, `employees`, `tasks`                             | `{ items, meta }`       | **сырой объект/массив без обёртки**                 |
 | `employees/:id/image` POST/DELETE                               | —                       | `{ employee, image }` / `{ employee, image: null }` |
 | `tasks` DELETE, `employees` DELETE                              | —                       | `{ deleted: true, id }`                             |
-| `auth/forgot-password`                                          | —                       | `{ message, code? }` (код в dev)                    |
+| `auth/forgot-password`                                          | —                       | `{ message, devCode? }` (код в development/test)    |
 
 Если меняешь форму ответа или путь — **обязательно обнови**:
 
