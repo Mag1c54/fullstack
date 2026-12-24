@@ -14,14 +14,14 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
-    "@tanstack/react-query": "^5.108.7",
-    "@tanstack/react-query-devtools": "^5.108.7",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query-devtools": "^5.108.9",
     "antd": "^6.7.4",
     "axios": "^1.22.0",
     "dayjs": "^1.11.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "socket.io-client": "^4.8.4",
     "zustand": "^5.1.0"
   },
@@ -36,8 +36,8 @@
     "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.3.0",
     "oxlint": "^1.97.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.3",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }
