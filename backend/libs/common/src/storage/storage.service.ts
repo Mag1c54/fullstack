@@ -5,10 +5,14 @@
   HeadBucketCommand,
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import path from 'node:path';
+import { imageExtensionForMime } from './image-type.js';
 
 export interface UploadedFileLike {
   originalname: string;
@@ -35,21 +39,26 @@ export class StorageService {
   constructor(private readonly configService: ConfigService) {
     const endpoint = this.configService.get<string>('s3.endpoint');
     const accessKeyId = this.configService.get<string>('s3.accessKeyId');
-    const secretAccessKey = this.configService.get<string>('s3.secretAccessKey');
+    const secretAccessKey =
+      this.configService.get<string>('s3.secretAccessKey');
     this.bucket = this.configService.get<string>('s3.bucket') ?? '';
-    this.publicBaseUrl = this.configService.get<string>('s3.publicBaseUrl') || undefined;
+    this.publicBaseUrl =
+      this.configService.get<string>('s3.publicBaseUrl') || undefined;
 
     if (endpoint && accessKeyId && secretAccessKey && this.bucket) {
       this.client = new S3Client({
         region: this.configService.get<string>('s3.region') ?? 'us-east-1',
         endpoint,
-        forcePathStyle: this.configService.get<boolean>('s3.forcePathStyle') ?? true,
+        forcePathStyle:
+          this.configService.get<boolean>('s3.forcePathStyle') ?? true,
         credentials: { accessKeyId, secretAccessKey },
       });
     } else {
       // No hard failure at boot: app can run without S3, but upload/delete will explain what's missing.
       this.client = null;
-      this.logger.warn('S3 is not configured. Set S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY to enable uploads.');
+      this.logger.warn(
+        'S3 is not configured. Set S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY to enable uploads.',
+      );
     }
   }
 
@@ -57,9 +66,15 @@ export class StorageService {
     return this.client !== null;
   }
 
-  async checkHealth(): Promise<{ status: 'up' | 'down' | 'not_configured'; reason?: string }> {
+  async checkHealth(): Promise<{
+    status: 'up' | 'down' | 'not_configured';
+    reason?: string;
+  }> {
     if (!this.client || !this.bucket) {
-      return { status: 'not_configured', reason: 'S3 env is not fully configured' };
+      return {
+        status: 'not_configured',
+        reason: 'S3 env is not fully configured',
+      };
     }
 
     try {
@@ -74,7 +89,13 @@ export class StorageService {
         return { status: 'up' };
       } catch (listError) {
         const reason = this.formatError(listError ?? headError);
-        this.logger.warn(JSON.stringify({ event: 'storage.health.failed', bucket: this.bucket, reason }));
+        this.logger.warn(
+          JSON.stringify({
+            event: 'storage.health.failed',
+            bucket: this.bucket,
+            reason,
+          }),
+        );
         return { status: 'down', reason };
       }
     }
@@ -91,17 +112,26 @@ export class StorageService {
     const parts = [
       anyErr.name,
       anyErr.Code || anyErr.code,
-      anyErr.$metadata?.httpStatusCode ? `http=${anyErr.$metadata.httpStatusCode}` : undefined,
+      anyErr.$metadata?.httpStatusCode
+        ? `http=${anyErr.$metadata.httpStatusCode}`
+        : undefined,
       anyErr.message,
     ].filter(Boolean);
     return parts.join(': ');
   }
 
-  async upload(file: UploadedFileLike, folder = 'uploads'): Promise<UploadResult> {
+  async upload(
+    file: UploadedFileLike,
+    folder = 'uploads',
+  ): Promise<UploadResult> {
     const client = this.requireClient();
 
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '').replace(/^\/+|\/+$/g, '') || 'uploads';
+    // Derive the extension from the validated MIME type so client-provided
+    // filenames can never control the object key extension.
+    const ext = imageExtensionForMime(file.mimetype);
+    const safeFolder =
+      folder.replace(/[^a-zA-Z0-9/_-]/g, '').replace(/^\/+|\/+$/g, '') ||
+      'uploads';
     const key = `${safeFolder}/${randomUUID()}${ext}`;
 
     await client.send(
@@ -116,7 +146,14 @@ export class StorageService {
       }),
     );
 
-    this.logger.log(JSON.stringify({ event: 'storage.uploaded', key, bucket: this.bucket, size: file.size }));
+    this.logger.log(
+      JSON.stringify({
+        event: 'storage.uploaded',
+        key,
+        bucket: this.bucket,
+        size: file.size,
+      }),
+    );
 
     return {
       key,
@@ -133,8 +170,12 @@ export class StorageService {
       return;
     }
 
-    await client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
-    this.logger.log(JSON.stringify({ event: 'storage.deleted', key, bucket: this.bucket }));
+    await client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+    this.logger.log(
+      JSON.stringify({ event: 'storage.deleted', key, bucket: this.bucket }),
+    );
   }
 
   getUrl(key: string): string {
@@ -143,7 +184,9 @@ export class StorageService {
       return `${this.publicBaseUrl.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
     }
 
-    const endpoint = (this.configService.get<string>('s3.endpoint') ?? '').replace(/\/+$/, '');
+    const endpoint = (
+      this.configService.get<string>('s3.endpoint') ?? ''
+    ).replace(/\/+$/, '');
     if (!endpoint) return key;
 
     // Path-style URL works with most S3-compatible providers.

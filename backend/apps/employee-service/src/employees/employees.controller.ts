@@ -23,6 +23,7 @@ import {
 import { memoryStorage } from 'multer';
 import { Roles } from '@app/common/common/decorators/roles.decorator.js';
 import { StorageService } from '@app/common/storage/storage.service.js';
+import { detectImageType } from '@app/common/storage/image-type.js';
 import { UserRole } from '@app/common/common/enums/user-role.enum.js';
 import { EmployeesService } from './employees.service.js';
 import { CreateEmployeeDto } from './dto/create-employee.dto.js';
@@ -30,7 +31,12 @@ import { QueryEmployeesDto } from './dto/query-employees.dto.js';
 import { UpdateEmployeeDto } from './dto/update-employee.dto.js';
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
-const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const ALLOWED_IMAGE_MIME = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
 
 @ApiTags('Employees')
 @ApiBearerAuth()
@@ -49,7 +55,9 @@ export class EmployeesController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'List employees with pagination/filter/sort (cached in Redis)' })
+  @ApiOperation({
+    summary: 'List employees with pagination/filter/sort (cached in Redis)',
+  })
   findAll(@Query() query: QueryEmployeesDto) {
     return this.employeesService.findAll(query);
   }
@@ -63,7 +71,10 @@ export class EmployeesController {
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Update an employee' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateEmployeeDto) {
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateEmployeeDto,
+  ) {
     return this.employeesService.update(id, dto);
   }
 
@@ -76,7 +87,10 @@ export class EmployeesController {
 
   @Post(':id/image')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  @ApiOperation({ summary: 'Upload employee image to an S3-compatible bucket and store imageKey' })
+  @ApiOperation({
+    summary:
+      'Upload employee image to an S3-compatible bucket and store imageKey',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -91,7 +105,12 @@ export class EmployeesController {
       limits: { fileSize: MAX_IMAGE_SIZE_BYTES },
       fileFilter: (_req, file, cb) => {
         if (!ALLOWED_IMAGE_MIME.has(file.mimetype)) {
-          cb(new BadRequestException('Only jpeg/png/webp/gif images are allowed'), false);
+          cb(
+            new BadRequestException(
+              'Only jpeg/png/webp/gif images are allowed',
+            ),
+            false,
+          );
           return;
         }
         cb(null, true);
@@ -100,11 +119,34 @@ export class EmployeesController {
   )
   async uploadImage(
     @Param('id', ParseIntPipe) id: number,
-    @UploadedFile() file?: { originalname: string; mimetype: string; buffer: Buffer; size: number },
+    @UploadedFile()
+    file?: {
+      originalname: string;
+      mimetype: string;
+      buffer: Buffer;
+      size: number;
+    },
   ) {
     if (!file) {
-      throw new BadRequestException('Image file is required (field name: image)');
+      throw new BadRequestException(
+        'Image file is required (field name: image)',
+      );
     }
+
+    const detected = detectImageType(file.buffer);
+    if (!detected) {
+      throw new BadRequestException(
+        'Only valid jpeg/png/webp/gif images are allowed',
+      );
+    }
+
+    // Never trust the client-provided filename or declared MIME type: store the
+    // content type and extension derived from the actual file signature.
+    const safeFile = {
+      ...file,
+      mimetype: detected.mime,
+      originalname: `image${detected.extension}`,
+    };
 
     const employee = await this.employeesService.findEntityOrFail(id);
 
@@ -117,7 +159,10 @@ export class EmployeesController {
       }
     }
 
-    const uploaded = await this.storageService.upload(file, `employees/${id}`);
+    const uploaded = await this.storageService.upload(
+      safeFile,
+      `employees/${id}`,
+    );
     const updated = await this.employeesService.setImageKey(id, uploaded.key);
 
     return {
