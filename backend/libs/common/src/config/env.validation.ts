@@ -74,8 +74,26 @@ export function validateEnvironment(
   }
 
   const nodeEnv = asString(config.NODE_ENV) || 'development';
-  if (nodeEnv === 'production' && jwtSecret.startsWith('change-me')) {
-    errors.push('JWT_SECRET must be changed before running in production');
+  if (nodeEnv === 'production') {
+    if (jwtSecret.startsWith('change-me')) {
+      errors.push('JWT_SECRET must be changed before running in production');
+    }
+    if (jwtSecret.length > 0 && jwtSecret.length < 32) {
+      errors.push(
+        'JWT_SECRET must be at least 32 characters long in production',
+      );
+    }
+
+    const internalApiKey = asString(config.INTERNAL_API_KEY);
+    if (internalApiKey.trim() === '') {
+      errors.push('INTERNAL_API_KEY is required in production');
+    } else if (internalApiKey.startsWith('change-me')) {
+      errors.push(
+        'INTERNAL_API_KEY must be changed before running in production',
+      );
+    } else if (internalApiKey.length < 16) {
+      errors.push('INTERNAL_API_KEY must be at least 16 characters long');
+    }
   }
 
   const port = validatePort(config.PORT, 'PORT', 3010, errors);
