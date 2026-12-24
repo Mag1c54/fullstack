@@ -2,8 +2,12 @@ import { Controller, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GrpcMethod, RpcException } from '@nestjs/microservices';
 import { status as GrpcStatus, type Metadata } from '@grpc/grpc-js';
+import { timingSafeStringEqual } from '@app/common/common/security/constant-time.js';
 import { getTraceId, runWithTrace } from '@app/common/tracing/trace-context.js';
-import { EmployeesService, type EmployeeGrpcView } from './employees.service.js';
+import {
+  EmployeesService,
+  type EmployeeGrpcView,
+} from './employees.service.js';
 
 interface GetEmployeeRequest {
   id: number;
@@ -23,14 +27,19 @@ export class EmployeeGrpcController {
   ) {}
 
   @GrpcMethod('EmployeeService', 'GetEmployee')
-  async getEmployee(request: GetEmployeeRequest, metadata: Metadata): Promise<EmployeeGrpcView> {
+  async getEmployee(
+    request: GetEmployeeRequest,
+    metadata: Metadata,
+  ): Promise<EmployeeGrpcView> {
     this.assertInternalToken(metadata);
     const traceId = this.metadataValue(metadata, 'x-trace-id') ?? getTraceId();
     return runWithTrace(
       { traceId: traceId ?? `grpc-${Date.now()}`, requestId: traceId },
       async () => {
         try {
-          const employee = await this.employeesService.getGrpcEmployee(Number(request.id));
+          const employee = await this.employeesService.getGrpcEmployee(
+            Number(request.id),
+          );
           this.logger.log(
             JSON.stringify({
               event: 'grpc.employee.get',
@@ -81,8 +90,10 @@ export class EmployeeGrpcController {
 
   private assertInternalToken(metadata: Metadata): void {
     const token = this.metadataValue(metadata, 'x-internal-token');
-    const expected = this.configService.getOrThrow<string>('security.internalApiKey');
-    if (!token || token !== expected) {
+    const expected = this.configService.getOrThrow<string>(
+      'security.internalApiKey',
+    );
+    if (!timingSafeStringEqual(token, expected)) {
       throw new RpcException({
         code: GrpcStatus.UNAUTHENTICATED,
         message: 'Invalid service credentials',

@@ -10,6 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import { isUserRole, type UserRole } from '../enums/user-role.enum.js';
 import type { RequestWithContext } from '../interfaces/request-with-context.interface.js';
+import { timingSafeStringEqual } from '../security/constant-time.js';
 
 interface AccessTokenPayload {
   sub?: string;
@@ -45,9 +46,16 @@ export class JwtAuthGuard implements CanActivate {
 
     // Trusted identity propagated by the API Gateway after it validates the JWT.
     // The gateway always strips client-supplied x-user-* headers first.
-    const internalKey = this.configService.get<string>('security.internalApiKey');
-    const incomingInternalKey = this.headerValue(request.headers['x-internal-token']);
-    if (internalKey && incomingInternalKey === internalKey) {
+    const internalKey = this.configService.get<string>(
+      'security.internalApiKey',
+    );
+    const incomingInternalKey = this.headerValue(
+      request.headers['x-internal-token'],
+    );
+    if (
+      internalKey &&
+      timingSafeStringEqual(incomingInternalKey, internalKey)
+    ) {
       const user = this.userFromHeaders(request);
       if (user) {
         request.user = user;
@@ -64,7 +72,9 @@ export class JwtAuthGuard implements CanActivate {
     try {
       payload = await this.jwtService.verifyAsync<AccessTokenPayload>(token);
     } catch {
-      throw new UnauthorizedException('The access token is invalid or has expired');
+      throw new UnauthorizedException(
+        'The access token is invalid or has expired',
+      );
     }
 
     const userId = Number(payload.sub);
@@ -103,7 +113,9 @@ export class JwtAuthGuard implements CanActivate {
     };
   }
 
-  private headerValue(value: string | string[] | undefined): string | undefined {
+  private headerValue(
+    value: string | string[] | undefined,
+  ): string | undefined {
     if (Array.isArray(value)) {
       return value[0];
     }
