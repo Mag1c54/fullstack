@@ -1,0 +1,14 @@
+title = "fullstack gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local dev defaults, example env placeholders and test fixtures"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''^backend/test/''',
+  '''\.spec\.tsx?$''',
+  '''^docker-compose\.ya?ml$''',
+  '''^docker-compose\.sonarqube\.ya?ml$''',
+]

@@ -1,0 +1,26 @@
+rules:
+  - id: no-dangerously-set-inner-html
+    languages: [javascript, typescript]
+    message: Avoid dangerouslySetInnerHTML; render text through React or sanitize HTML explicitly.
+    severity: ERROR
+    pattern-regex: dangerouslySetInnerHTML
+
+  - id: no-eval-or-new-function
+    languages: [javascript, typescript]
+    message: Avoid dynamic code execution with eval/new Function.
+    severity: ERROR
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+
+  - id: no-disabled-tls-verification
+    languages: [javascript, typescript]
+    message: Do not disable TLS certificate verification (rejectUnauthorized false).
+    severity: ERROR
+    pattern: rejectUnauthorized: false
+
+  - id: no-jwt-ignore-expiration
+    languages: [javascript, typescript]
+    message: Do not disable JWT expiration checks.
+    severity: ERROR
+    pattern: ignoreExpiration: true
