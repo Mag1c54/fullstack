@@ -39,7 +39,9 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  @ApiOperation({ summary: 'Register a new user and issue JWT access + refresh tokens' })
+  @ApiOperation({
+    summary: 'Register a new user and issue JWT access + refresh tokens',
+  })
   @ApiCreatedResponse({ type: AuthResponseDto })
   async register(
     @Body() dto: RegisterDto,
@@ -61,15 +63,22 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Post('login')
-  @ApiOperation({ summary: 'Sign in with email and password (5 attempts/minute per IP via Redis)' })
-  @ApiOkResponse({ type: AuthResponseDto, description: 'Authenticated with access and refresh tokens' })
-  @ApiTooManyRequestsResponse({ description: 'Too many login attempts (5 per minute per IP)' })
+  @ApiOperation({
+    summary:
+      'Sign in with email and password (5 attempts/minute per IP via Redis)',
+  })
+  @ApiOkResponse({
+    type: AuthResponseDto,
+    description: 'Authenticated with access and refresh tokens',
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Too many login attempts (5 per minute per IP)',
+  })
   async login(
     @Body() dto: LoginDto,
     @Req() request: RequestWithContext,
   ): Promise<AuthResponseDto> {
-    const ip = request.ip || request.socket?.remoteAddress || 'unknown';
-    const result = await this.authService.login(dto, ip);
+    const result = await this.authService.login(dto, this.clientIp(request));
     await this.auditService.log({
       action: 'auth.login',
       actorId: result.user.id,
@@ -84,7 +93,10 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
-  @ApiOperation({ summary: 'Issue a new access/refresh token pair using a stored refresh token' })
+  @ApiOperation({
+    summary:
+      'Issue a new access/refresh token pair using a stored refresh token',
+  })
   @ApiOkResponse({ type: AuthResponseDto })
   async refresh(@Body() dto: RefreshTokenDto): Promise<AuthResponseDto> {
     return this.authService.refresh(dto.refreshToken);
@@ -93,7 +105,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Post('logout')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Revoke the current user refresh token stored in Redis' })
+  @ApiOperation({
+    summary: 'Revoke the current user refresh token stored in Redis',
+  })
   @ApiOkResponse({ description: 'Refresh token revoked' })
   async logout(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.logout(user.id);
@@ -102,19 +116,38 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Post('forgot-password')
-  @ApiOperation({ summary: 'Generate a temporary password reset code with TTL (10 minutes)' })
-  @ApiOkResponse({ description: 'Reset code created (returned in dev mode only)' })
-  async forgotPassword(@Body() dto: ForgotPasswordDto) {
-    return this.authService.forgotPassword(dto.email);
+  @ApiOperation({
+    summary: 'Generate a temporary password reset code with TTL (10 minutes)',
+  })
+  @ApiOkResponse({
+    description: 'Reset code created (returned in development/test only)',
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Too many password reset attempts (10 per 15 minutes per IP)',
+  })
+  async forgotPassword(
+    @Body() dto: ForgotPasswordDto,
+    @Req() request: RequestWithContext,
+  ) {
+    return this.authService.forgotPassword(dto.email, this.clientIp(request));
   }
 
   @Public()
   @HttpCode(HttpStatus.OK)
   @Post('reset-password')
-  @ApiOperation({ summary: 'Reset password using the temporary code' })
+  @ApiOperation({
+    summary:
+      'Reset password using the temporary code (max 5 failed attempts per code)',
+  })
   @ApiOkResponse({ description: 'Password reset successfully' })
-  async resetPassword(@Body() dto: ResetPasswordDto) {
-    return this.authService.resetPassword(dto);
+  @ApiTooManyRequestsResponse({
+    description: 'Too many password reset attempts (10 per 15 minutes per IP)',
+  })
+  async resetPassword(
+    @Body() dto: ResetPasswordDto,
+    @Req() request: RequestWithContext,
+  ) {
+    return this.authService.resetPassword(dto, this.clientIp(request));
   }
 
   @Get('me')
@@ -123,5 +156,9 @@ export class AuthController {
   @ApiOkResponse({ type: User })
   async me(@CurrentUser() user: AuthenticatedUser) {
     return { data: await this.authService.getProfile(user.id) };
+  }
+
+  private clientIp(request: RequestWithContext): string {
+    return request.ip || request.socket?.remoteAddress || 'unknown';
   }
 }

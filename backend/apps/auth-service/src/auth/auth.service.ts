@@ -8,15 +8,21 @@
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
 import { PasswordService } from '@app/common/common/security/password.service.js';
+import { timingSafeStringEqual } from '@app/common/common/security/constant-time.js';
 import {
   LOGIN_RATE_LIMIT_MAX,
   LOGIN_RATE_LIMIT_WINDOW_SECONDS,
+  PASSWORD_RESET_ATTEMPTS_PREFIX,
+  PASSWORD_RESET_MAX_ATTEMPTS,
   PASSWORD_RESET_PREFIX,
+  PASSWORD_RESET_RATE_LIMIT_MAX,
+  PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS,
   PASSWORD_RESET_TTL_SECONDS,
   RATE_LIMIT_LOGIN_PREFIX,
+  RATE_LIMIT_PASSWORD_RESET_PREFIX,
   REFRESH_TOKEN_PREFIX,
 } from '@app/common/redis/redis.constants.js';
 import { RedisService } from '@app/common/redis/redis.service.js';
@@ -26,6 +32,7 @@ import { UsersService } from '../users/users.service.js';
 import type { AuthResponseDto } from './dto/auth-response.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
+import type { ResetPasswordDto } from './dto/reset-password.dto.js';
 import type { JwtPayload } from './interfaces/jwt-payload.interface.js';
 
 interface RefreshTokenRecord {
@@ -54,12 +61,21 @@ export class AuthService {
       role: UserRole.USER,
     });
 
-    this.logger.log(JSON.stringify({ event: 'auth.registered', userId: user.id }));
+    this.logger.log(
+      JSON.stringify({ event: 'auth.registered', userId: user.id }),
+    );
     return this.issueTokens(user);
   }
 
   async login(dto: LoginDto, ip: string): Promise<AuthResponseDto> {
-    await this.assertLoginRateLimit(ip);
+    await this.assertRateLimit({
+      prefix: RATE_LIMIT_LOGIN_PREFIX,
+      scope: 'login',
+      ip,
+      max: LOGIN_RATE_LIMIT_MAX,
+      windowSeconds: LOGIN_RATE_LIMIT_WINDOW_SECONDS,
+      message: 'Too many login attempts. Please try again later.',
+    });
 
     const user = await this.usersService.findByEmailWithPassword(dto.email);
     if (!user) {
@@ -70,7 +86,10 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const passwordMatches = await this.passwordService.verify(dto.password, user.passwordHash);
+    const passwordMatches = await this.passwordService.verify(
+      dto.password,
+      user.passwordHash,
+    );
     if (!passwordMatches) {
       await this.auditService.log({
         action: 'auth.login.failed',
@@ -89,7 +108,9 @@ export class AuthService {
       throw new UnauthorizedException('This account is disabled');
     }
 
-    this.logger.log(JSON.stringify({ event: 'auth.login', userId: user.id, role: user.role }));
+    this.logger.log(
+      JSON.stringify({ event: 'auth.login', userId: user.id, role: user.role }),
+    );
     return this.issueTokens(this.toSafeUser(user));
   }
 
@@ -99,16 +120,27 @@ export class AuthService {
     let userId: number;
 
     try {
-      const payload = await this.jwtService.verifyAsync<{ sub: string; type?: string }>(refreshToken);
+      const payload = await this.jwtService.verifyAsync<{
+        sub: string;
+        type?: string;
+      }>(refreshToken);
       userId = Number(payload.sub);
-      if (payload.type !== 'refresh' || !Number.isInteger(userId) || userId <= 0) {
+      if (
+        payload.type !== 'refresh' ||
+        !Number.isInteger(userId) ||
+        userId <= 0
+      ) {
         throw new Error('invalid refresh payload');
       }
     } catch {
-      throw new UnauthorizedException('The refresh token is invalid or has expired');
+      throw new UnauthorizedException(
+        'The refresh token is invalid or has expired',
+      );
     }
 
-    const record = await this.redisService.get<RefreshTokenRecord>(`${REFRESH_TOKEN_PREFIX}${userId}`);
+    const record = await this.redisService.get<RefreshTokenRecord>(
+      `${REFRESH_TOKEN_PREFIX}${userId}`,
+    );
     if (!record || !this.safeEqual(record.tokenHash, tokenHash)) {
       throw new UnauthorizedException('The refresh token is not active');
     }
@@ -118,13 +150,19 @@ export class AuthService {
       throw new UnauthorizedException('The user no longer has access');
     }
 
-    this.logger.log(JSON.stringify({ event: 'auth.refresh_token.used', userId }));
+    this.logger.log(
+      JSON.stringify({ event: 'auth.refresh_token.used', userId }),
+    );
     return this.issueTokens(user);
   }
 
   async logout(userId: number): Promise<{ success: true }> {
-    const deleted = await this.redisService.del(`${REFRESH_TOKEN_PREFIX}${userId}`);
-    this.logger.log(JSON.stringify({ event: 'refresh.token.revoked', userId, deleted }));
+    const deleted = await this.redisService.del(
+      `${REFRESH_TOKEN_PREFIX}${userId}`,
+    );
+    this.logger.log(
+      JSON.stringify({ event: 'refresh.token.revoked', userId, deleted }),
+    );
     await this.auditService.log({
       action: 'auth.logout',
       actorId: userId,
@@ -135,36 +173,71 @@ export class AuthService {
   }
 
   /**
-   * Generates a short-lived code and stores it in Redis. In production a mailer
-   * would send the code; for this educational project it is returned in the
-   * response but never logged.
+   * Generates a short-lived code and stores it in Redis. Outside local
+   * development/test a mailer would send the code; `devCode` is only returned
+   * in development and test environments and is never logged.
    */
-  async forgotPassword(email: string): Promise<{ message: string; devCode?: string }> {
+  async forgotPassword(
+    email: string,
+    ip = 'unknown',
+  ): Promise<{ message: string; devCode?: string }> {
+    await this.assertRateLimit({
+      prefix: RATE_LIMIT_PASSWORD_RESET_PREFIX,
+      scope: 'forgot_password',
+      ip,
+      max: PASSWORD_RESET_RATE_LIMIT_MAX,
+      windowSeconds: PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS,
+      message: 'Too many password reset attempts. Please try again later.',
+    });
+
     const user = await this.usersService.findByEmail(email);
     const genericResponse = {
       message: 'If the account exists, a reset code has been generated.',
     };
 
     if (!user) {
-      this.logger.warn(JSON.stringify({ event: 'auth.password_reset.requested_unknown_email' }));
+      this.logger.warn(
+        JSON.stringify({
+          event: 'auth.password_reset.requested_unknown_email',
+        }),
+      );
       return genericResponse;
     }
 
     const code = String(randomInt(100000, 999999));
-    await this.redisService.set(
-      `${PASSWORD_RESET_PREFIX}${user.id}`,
-      { code },
-      PASSWORD_RESET_TTL_SECONDS,
+    await Promise.all([
+      this.redisService.set(
+        `${PASSWORD_RESET_PREFIX}${user.id}`,
+        { code },
+        PASSWORD_RESET_TTL_SECONDS,
+      ),
+      this.redisService.del(`${PASSWORD_RESET_ATTEMPTS_PREFIX}${user.id}`),
+    ]);
+    this.logger.log(
+      JSON.stringify({ event: 'auth.password_reset.created', userId: user.id }),
     );
-    this.logger.log(JSON.stringify({ event: 'auth.password_reset.created', userId: user.id }));
 
-    const nodeEnv = this.configService.get<string>('app.nodeEnv') ?? 'development';
-    return nodeEnv === 'production'
-      ? genericResponse
-      : { ...genericResponse, devCode: code };
+    const nodeEnv =
+      this.configService.get<string>('app.nodeEnv') ?? 'development';
+    const exposeDevCode = nodeEnv === 'development' || nodeEnv === 'test';
+    return exposeDevCode
+      ? { ...genericResponse, devCode: code }
+      : genericResponse;
   }
 
-  async resetPassword(dto: { email: string; code: string; newPassword: string }): Promise<{ success: true }> {
+  async resetPassword(
+    dto: ResetPasswordDto,
+    ip = 'unknown',
+  ): Promise<{ success: true }> {
+    await this.assertRateLimit({
+      prefix: RATE_LIMIT_PASSWORD_RESET_PREFIX,
+      scope: 'reset_password',
+      ip,
+      max: PASSWORD_RESET_RATE_LIMIT_MAX,
+      windowSeconds: PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS,
+      message: 'Too many password reset attempts. Please try again later.',
+    });
+
     const user = await this.usersService.findByEmail(dto.email);
     if (!user) {
       throw new BadRequestException('Invalid or expired reset code');
@@ -172,15 +245,25 @@ export class AuthService {
 
     const key = `${PASSWORD_RESET_PREFIX}${user.id}`;
     const record = await this.redisService.get<{ code: string }>(key);
-    if (!record?.code || !this.safeEqual(record.code, dto.code)) {
+    if (!record?.code) {
+      throw new BadRequestException('Invalid or expired reset code');
+    }
+
+    if (!timingSafeStringEqual(record.code, dto.code)) {
+      await this.recordFailedResetAttempt(user.id, key);
       throw new BadRequestException('Invalid or expired reset code');
     }
 
     await this.usersService.update(user.id, { password: dto.newPassword });
-    await this.redisService.del(key);
+    await this.redisService.del(
+      key,
+      `${PASSWORD_RESET_ATTEMPTS_PREFIX}${user.id}`,
+    );
     await this.redisService.del(`${REFRESH_TOKEN_PREFIX}${user.id}`);
 
-    this.logger.log(JSON.stringify({ event: 'auth.password_reset.used', userId: user.id }));
+    this.logger.log(
+      JSON.stringify({ event: 'auth.password_reset.used', userId: user.id }),
+    );
     await this.auditService.log({
       action: 'auth.password_reset.completed',
       actorId: user.id,
@@ -195,20 +278,55 @@ export class AuthService {
     return this.usersService.findByIdOrFail(userId);
   }
 
-  private async assertLoginRateLimit(ip: string): Promise<void> {
-    const key = `${RATE_LIMIT_LOGIN_PREFIX}${ip}`;
-    const count = await this.redisService.incr(key);
-    if (count === 1) {
-      await this.redisService.expire(key, LOGIN_RATE_LIMIT_WINDOW_SECONDS);
+  private async recordFailedResetAttempt(
+    userId: number,
+    resetKey: string,
+  ): Promise<void> {
+    const attemptsKey = `${PASSWORD_RESET_ATTEMPTS_PREFIX}${userId}`;
+    const attempts = await this.redisService.incr(attemptsKey);
+    if (attempts === 1) {
+      await this.redisService.expire(attemptsKey, PASSWORD_RESET_TTL_SECONDS);
     }
 
-    if (count > LOGIN_RATE_LIMIT_MAX) {
-      this.logger.warn(JSON.stringify({ event: 'rate_limit.exceeded', scope: 'login', ip }));
+    if (attempts >= PASSWORD_RESET_MAX_ATTEMPTS) {
+      await this.redisService.del(resetKey, attemptsKey);
+      this.logger.warn(
+        JSON.stringify({
+          event: 'auth.password_reset.locked',
+          userId,
+          attempts,
+        }),
+      );
+    }
+  }
+
+  private async assertRateLimit(options: {
+    prefix: string;
+    scope: string;
+    ip: string;
+    max: number;
+    windowSeconds: number;
+    message: string;
+  }): Promise<void> {
+    const key = `${options.prefix}${options.ip}`;
+    const count = await this.redisService.incr(key);
+    if (count === 1) {
+      await this.redisService.expire(key, options.windowSeconds);
+    }
+
+    if (count > options.max) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'rate_limit.exceeded',
+          scope: options.scope,
+          ip: options.ip,
+        }),
+      );
       throw new HttpException(
         {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,
           error: 'Too Many Requests',
-          message: 'Too many login attempts. Please try again later.',
+          message: options.message,
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
@@ -223,12 +341,22 @@ export class AuthService {
       role: user.role,
     };
 
-    const expiresIn = this.configService.getOrThrow<number>('jwt.expiresInSeconds');
-    const refreshExpiresIn = this.configService.getOrThrow<number>('jwt.refreshExpiresInSeconds');
+    const expiresIn = this.configService.getOrThrow<number>(
+      'jwt.expiresInSeconds',
+    );
+    const refreshExpiresIn = this.configService.getOrThrow<number>(
+      'jwt.refreshExpiresInSeconds',
+    );
 
-    const accessToken = await this.jwtService.signAsync(accessPayload, { expiresIn });
+    const accessToken = await this.jwtService.signAsync(accessPayload, {
+      expiresIn,
+    });
     const refreshToken = await this.jwtService.signAsync(
-      { sub: String(user.id), type: 'refresh', jti: randomBytes(16).toString('hex') },
+      {
+        sub: String(user.id),
+        type: 'refresh',
+        jti: randomBytes(16).toString('hex'),
+      },
       { expiresIn: refreshExpiresIn },
     );
 
@@ -241,7 +369,9 @@ export class AuthService {
       record,
       refreshExpiresIn,
     );
-    this.logger.log(JSON.stringify({ event: 'refresh.token.created', userId: user.id }));
+    this.logger.log(
+      JSON.stringify({ event: 'refresh.token.created', userId: user.id }),
+    );
 
     return {
       accessToken,
@@ -258,10 +388,7 @@ export class AuthService {
   }
 
   private safeEqual(a: string, b: string): boolean {
-    const left = Buffer.from(a);
-    const right = Buffer.from(b);
-    if (left.length !== right.length) return false;
-    return timingSafeEqual(left, right);
+    return timingSafeStringEqual(a, b);
   }
 
   private toSafeUser(user: User): User {
@@ -269,6 +396,3 @@ export class AuthService {
     return safeUser as User;
   }
 }
-
-
-

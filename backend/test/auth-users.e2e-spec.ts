@@ -1,6 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { bearer, closeTestApp, createTestApp, login } from './utils/test-app.js';
+import { RedisService } from '../libs/common/src/redis/redis.service.js';
+import {
+  bearer,
+  closeTestApp,
+  createTestApp,
+  login,
+} from './utils/test-app.js';
 
 describe('Authentication, roles and users (e2e)', () => {
   let app: INestApplication;
@@ -65,7 +71,12 @@ describe('Authentication, roles and users (e2e)', () => {
   it('returns a unified validation error for a weak payload', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ name: 'X', email: 'not-an-email', password: '123', extra: 'nope' })
+      .send({
+        name: 'X',
+        email: 'not-an-email',
+        password: '123',
+        extra: 'nope',
+      })
       .expect(400);
 
     expect(response.body).toMatchObject({
@@ -147,7 +158,11 @@ describe('Authentication, roles and users (e2e)', () => {
     expect(response.body.data).toHaveLength(2);
     expect(response.body.meta).toMatchObject({ page: 1, limit: 2 });
     expect(response.body.meta.total).toBeGreaterThanOrEqual(2);
-    expect(response.body.data.every((user: { role: string }) => user.role === 'user')).toBe(true);
+    expect(
+      response.body.data.every(
+        (user: { role: string }) => user.role === 'user',
+      ),
+    ).toBe(true);
 
     const search = await request(app.getHttpServer())
       .get('/api/v1/users?search=customer2')
@@ -171,7 +186,10 @@ describe('Authentication, roles and users (e2e)', () => {
       })
       .expect(201);
 
-    expect(created.body.data).toMatchObject({ role: 'manager', isActive: true });
+    expect(created.body.data).toMatchObject({
+      role: 'manager',
+      isActive: true,
+    });
 
     const updated = await request(app.getHttpServer())
       .patch(`/api/v1/users/${created.body.data.id}`)
@@ -179,7 +197,10 @@ describe('Authentication, roles and users (e2e)', () => {
       .send({ name: 'QA Manager Updated', role: 'user' })
       .expect(200);
 
-    expect(updated.body.data).toMatchObject({ name: 'QA Manager Updated', role: 'user' });
+    expect(updated.body.data).toMatchObject({
+      name: 'QA Manager Updated',
+      role: 'user',
+    });
 
     const deactivated = await request(app.getHttpServer())
       .delete(`/api/v1/users/${created.body.data.id}`)
@@ -202,7 +223,84 @@ describe('Authentication, roles and users (e2e)', () => {
       .set(bearer(adminToken))
       .expect(400);
 
-    expect(response.body.message).toContain('cannot deactivate your own account');
+    expect(response.body.message).toContain(
+      'cannot deactivate your own account',
+    );
+
+    const patchResponse = await request(app.getHttpServer())
+      .patch(`/api/v1/users/${adminId}`)
+      .set(bearer(adminToken))
+      .send({ isActive: false })
+      .expect(400);
+
+    expect(patchResponse.body.message).toContain(
+      'cannot deactivate your own account',
+    );
+  });
+
+  it('revokes refresh tokens when an admin changes a user password', async () => {
+    await app.get(RedisService).delByPrefix('rate-limit:login:');
+
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/users')
+      .set(bearer(adminToken))
+      .send({
+        name: 'Session User',
+        email: 'session-user@example.com',
+        password: 'StrongPass1',
+        role: 'user',
+      })
+      .expect(201);
+
+    const loginResponse = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'session-user@example.com', password: 'StrongPass1' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/users/${created.body.data.id}`)
+      .set(bearer(adminToken))
+      .send({ password: 'NewStrongPass1' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: loginResponse.body.refreshToken })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'session-user@example.com', password: 'NewStrongPass1' })
+      .expect(200);
+  });
+
+  it('locks a password reset code after repeated invalid attempts', async () => {
+    const forgot = await request(app.getHttpServer())
+      .post('/api/v1/auth/forgot-password')
+      .send({ email: 'user@example.com' })
+      .expect(200);
+
+    expect(forgot.body.devCode).toMatch(/^\d{6}$/);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/reset-password')
+        .send({
+          email: 'user@example.com',
+          code: '000001',
+          newPassword: 'NewStrongPass1',
+        })
+        .expect(400);
+    }
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/reset-password')
+      .send({
+        email: 'user@example.com',
+        code: forgot.body.devCode,
+        newPassword: 'NewStrongPass1',
+      })
+      .expect(400);
   });
 
   it('updates the current user profile', async () => {
@@ -221,7 +319,9 @@ describe('Authentication, roles and users (e2e)', () => {
       .set(bearer(adminToken))
       .expect(200);
 
-    const actions = response.body.data.map((entry: { action: string }) => entry.action);
+    const actions = response.body.data.map(
+      (entry: { action: string }) => entry.action,
+    );
     expect(actions).toEqual(
       expect.arrayContaining([
         'auth.registered',

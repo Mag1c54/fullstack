@@ -26,8 +26,10 @@ export async function createTestApp(): Promise<INestApplication> {
   const redisService = app.get(RedisService);
   await Promise.all([
     redisService.delByPrefix('rate-limit:login:'),
+    redisService.delByPrefix('rate-limit:password-reset:'),
     redisService.delByPrefix('refresh-token:user:'),
     redisService.delByPrefix('password-reset:'),
+    redisService.delByPrefix('password-reset-attempts:'),
   ]);
   await app.get(SeedService).run();
 

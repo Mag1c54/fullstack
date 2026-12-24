@@ -7,7 +7,12 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PasswordService } from '@app/common/common/security/password.service.js';
-import { buildPaginationMeta, calculateSkip } from '@app/common/common/utils/pagination.js';
+import {
+  buildPaginationMeta,
+  calculateSkip,
+} from '@app/common/common/utils/pagination.js';
+import { REFRESH_TOKEN_PREFIX } from '@app/common/redis/redis.constants.js';
+import { RedisService } from '@app/common/redis/redis.service.js';
 import type { PaginationMeta } from '@app/common/common/utils/pagination.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { QueryUsersDto } from './dto/query-users.dto.js';
@@ -29,6 +34,7 @@ export class UsersService {
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     private readonly passwordService: PasswordService,
+    private readonly redisService: RedisService,
   ) {}
 
   async findById(id: number): Promise<User | null> {
@@ -45,7 +51,9 @@ export class UsersService {
   }
 
   async findByEmail(email: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { email: email.toLowerCase() } });
+    return this.usersRepository.findOne({
+      where: { email: email.toLowerCase() },
+    });
   }
 
   async findByEmailWithPassword(email: string): Promise<User | null> {
@@ -77,13 +85,18 @@ export class UsersService {
     return this.findByIdOrFail(saved.id);
   }
 
-  async findAll(query: QueryUsersDto): Promise<{ items: User[]; meta: PaginationMeta }> {
+  async findAll(
+    query: QueryUsersDto,
+  ): Promise<{ items: User[]; meta: PaginationMeta }> {
     const builder = this.usersRepository.createQueryBuilder('user');
 
     if (query.search) {
-      builder.andWhere('(user.name ILIKE :search OR user.email ILIKE :search)', {
-        search: `%${query.search}%`,
-      });
+      builder.andWhere(
+        '(user.name ILIKE :search OR user.email ILIKE :search)',
+        {
+          search: `%${query.search}%`,
+        },
+      );
     }
 
     if (query.role) {
@@ -91,11 +104,16 @@ export class UsersService {
     }
 
     if (query.isActive !== undefined) {
-      builder.andWhere('user.isActive = :isActive', { isActive: query.isActive });
+      builder.andWhere('user.isActive = :isActive', {
+        isActive: query.isActive,
+      });
     }
 
     builder
-      .orderBy(`user.${query.sortBy}`, query.order.toUpperCase() as 'ASC' | 'DESC')
+      .orderBy(
+        `user.${query.sortBy}`,
+        query.order.toUpperCase() as 'ASC' | 'DESC',
+      )
       .skip(calculateSkip(query.page, query.limit))
       .take(query.limit);
 
@@ -107,7 +125,19 @@ export class UsersService {
     };
   }
 
-  async update(id: number, dto: UpdateUserDto): Promise<User> {
+  async update(
+    id: number,
+    dto: UpdateUserDto,
+    actingUserId?: number,
+  ): Promise<User> {
+    if (
+      dto.isActive === false &&
+      actingUserId !== undefined &&
+      id === actingUserId
+    ) {
+      throw new BadRequestException('You cannot deactivate your own account');
+    }
+
     const user = await this.findByIdOrFail(id);
 
     if (dto.email && dto.email.toLowerCase() !== user.email) {
@@ -137,6 +167,9 @@ export class UsersService {
     await this.ensureAtLeastOneActiveAdmin(user);
 
     const saved = await this.usersRepository.save(user);
+    if (dto.password || dto.isActive === false) {
+      await this.redisService.del(`${REFRESH_TOKEN_PREFIX}${id}`);
+    }
     return this.findByIdOrFail(saved.id);
   }
 
@@ -160,12 +193,16 @@ export class UsersService {
     await this.ensureAtLeastOneActiveAdmin(user);
 
     const saved = await this.usersRepository.save(user);
+    await this.redisService.del(`${REFRESH_TOKEN_PREFIX}${id}`);
     return this.findByIdOrFail(saved.id);
   }
 
   private async ensureAtLeastOneActiveAdmin(user: User): Promise<void> {
-    const existing = await this.usersRepository.findOne({ where: { id: user.id } });
-    const wasActiveAdmin = existing?.role === UserRole.ADMIN && existing.isActive;
+    const existing = await this.usersRepository.findOne({
+      where: { id: user.id },
+    });
+    const wasActiveAdmin =
+      existing?.role === UserRole.ADMIN && existing.isActive;
     const remainsActiveAdmin = user.role === UserRole.ADMIN && user.isActive;
 
     if (!wasActiveAdmin || remainsActiveAdmin) {
@@ -177,7 +214,9 @@ export class UsersService {
     });
 
     if (activeAdmins <= 1) {
-      throw new BadRequestException('The system must keep at least one active admin');
+      throw new BadRequestException(
+        'The system must keep at least one active admin',
+      );
     }
   }
 }

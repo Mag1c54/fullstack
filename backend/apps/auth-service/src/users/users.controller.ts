@@ -40,7 +40,10 @@ export class UsersController {
 
   @Get()
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'List users with pagination, filtering, search and sorting (admin only)' })
+  @ApiOperation({
+    summary:
+      'List users with pagination, filtering, search and sorting (admin only)',
+  })
   @ApiOkResponse({ description: 'Paginated list of users' })
   async findAll(@Query() query: QueryUsersDto) {
     const result = await this.usersService.findAll(query);
@@ -110,7 +113,7 @@ export class UsersController {
     @Body() dto: UpdateUserDto,
     @Req() request: RequestWithContext,
   ) {
-    const user = await this.usersService.update(id, dto);
+    const user = await this.usersService.update(id, dto, request.user?.id);
     await this.auditService.log({
       action: 'user.updated',
       actorId: request.user?.id,
