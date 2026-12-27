@@ -1,15 +1,15 @@
 ﻿import { useState } from 'react'
-import { Button, DatePicker, Drawer, Input, InputNumber, Select, Space, Table } from 'antd'
+import { Button, DatePicker, Drawer, Input, InputNumber, Popconfirm, Select, Space, Table, Typography } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import type { Dayjs } from 'dayjs'
-import { ordersApi } from '@/shared/api/endpoints'
+import { ordersApi, paymentsApi } from '@/shared/api/endpoints'
 import { usePermissions } from '@/entities/session/model'
 import { OrderFormModal, type OrderFormValues } from '@/features/order-form'
 import { useApiMutation, useDebouncedValue, useDetailDrawer, useEditorModal, useTableState } from '@/shared/hooks'
 import { ORDER_STATUS_OPTIONS, STATUS_COLORS } from '@/shared/lib/dictionaries'
-import { formatDate, formatMoney, toDateRangeParams } from '@/shared/lib/utils'
+import { createIdempotencyKey, formatDate, formatMinorMoney, formatMoney, toDateRangeParams } from '@/shared/lib/utils'
 import { DataTable, FilterBar, JsonPreview, PageHeader, SortControls, StatusTag } from '@/shared/ui'
-import type { OrderStatus } from '@/shared/types/api'
+import type { OrderStatus, Payment } from '@/shared/types/api'
 import { orderColumns } from './columns'
 
 const sortOptions = [
@@ -24,6 +24,7 @@ export function OrdersPage() {
   const table = useTableState()
   const editor = useEditorModal<OrderFormValues>()
   const detailDrawer = useDetailDrawer(ordersApi.get)
+  const detail = detailDrawer.detail
 
   const [statusFilter, setStatusFilter] = useState<OrderStatus>()
   const [userIdFilter, setUserIdFilter] = useState<number>()
@@ -66,6 +67,33 @@ export function OrdersPage() {
     invalidateKeys: [['orders'], ['products']],
   })
 
+  const paymentsQuery = useQuery({
+    queryKey: ['payments', 'order', detail?.id ?? 0],
+    queryFn: () => paymentsApi.list({ orderId: detail?.id, limit: 50 }),
+    enabled: detailDrawer.open && detail !== null,
+  })
+
+  const createPaymentMutation = useApiMutation({
+    mutationFn: (orderId: number) => paymentsApi.create({ orderId }, createIdempotencyKey()),
+    successMessage: (payment) =>
+      payment.provider === 'mock'
+        ? `Payment created (${payment.status})`
+        : 'Payment created — continue on the payment page',
+    invalidateKeys: [['payments'], ['orders']],
+  })
+
+  const confirmMockMutation = useApiMutation({
+    mutationFn: paymentsApi.confirmMock,
+    successMessage: 'Payment confirmed',
+    invalidateKeys: [['payments'], ['orders'], ['notifications']],
+  })
+
+  const refundPaymentMutation = useApiMutation({
+    mutationFn: (paymentId: string) => paymentsApi.refund(paymentId, {}, createIdempotencyKey()),
+    successMessage: 'Refund created',
+    invalidateKeys: [['payments']],
+  })
+
   const resetFilters = () => {
     setStatusFilter(undefined)
     setUserIdFilter(undefined)
@@ -80,8 +108,6 @@ export function OrdersPage() {
     onStatusChange: (id, status) => statusMutation.mutate({ id, status }),
     onCancel: (id) => cancelMutation.mutate(id),
   })
-
-  const detail = detailDrawer.detail
 
   return (
     <>
@@ -166,7 +192,7 @@ export function OrdersPage() {
         title={detail ? `Order #${detail.id}` : 'Order'}
         open={detailDrawer.open}
         onClose={detailDrawer.close}
-        width={560}
+        width={680}
       >
         {detail && (
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -207,6 +233,84 @@ export function OrdersPage() {
                 },
               ]}
             />
+            <div>
+              <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
+                <Typography.Text strong>Payments</Typography.Text>
+                {detail.status === 'pending' && (
+                  <Button
+                    type="primary"
+                    size="small"
+                    loading={createPaymentMutation.isPending}
+                    onClick={() => createPaymentMutation.mutate(detail.id)}
+                  >
+                    Pay order
+                  </Button>
+                )}
+              </Space>
+              <Table<Payment>
+                rowKey="id"
+                size="small"
+                pagination={false}
+                loading={paymentsQuery.isLoading}
+                dataSource={paymentsQuery.data?.data ?? []}
+                locale={{ emptyText: 'No payments yet' }}
+                columns={[
+                  {
+                    title: 'Status',
+                    dataIndex: 'status',
+                    render: (value: string) => <StatusTag value={value} colors={STATUS_COLORS.payment} />,
+                  },
+                  {
+                    title: 'Amount',
+                    dataIndex: 'amountMinor',
+                    render: (value: number, record) => formatMinorMoney(value, record.currency),
+                  },
+                  { title: 'Provider', dataIndex: 'provider', width: 100 },
+                  {
+                    title: 'Actions',
+                    key: 'actions',
+                    render: (_: unknown, payment) => (
+                      <Space size="small" wrap>
+                        {payment.confirmationUrl && payment.provider !== 'mock' && (
+                          <Button size="small" href={payment.confirmationUrl} target="_blank" rel="noreferrer">
+                            Pay
+                          </Button>
+                        )}
+                        {payment.provider === 'mock' &&
+                          (payment.status === 'pending' || payment.status === 'waiting_for_capture') && (
+                            <Button
+                              size="small"
+                              type="primary"
+                              loading={confirmMockMutation.isPending && confirmMockMutation.variables === payment.id}
+                              onClick={() => confirmMockMutation.mutate(payment.id)}
+                            >
+                              Confirm (mock)
+                            </Button>
+                          )}
+                        {isStaff && (payment.status === 'succeeded' || payment.status === 'partially_refunded') && (
+                          <Popconfirm
+                            title="Refund this payment in full?"
+                            onConfirm={() => refundPaymentMutation.mutate(payment.id)}
+                            okText="Refund"
+                            cancelText="Cancel"
+                          >
+                            <Button
+                              size="small"
+                              danger
+                              loading={
+                                refundPaymentMutation.isPending && refundPaymentMutation.variables === payment.id
+                              }
+                            >
+                              Refund
+                            </Button>
+                          </Popconfirm>
+                        )}
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            </div>
             <JsonPreview value={detail} />
           </Space>
         )}

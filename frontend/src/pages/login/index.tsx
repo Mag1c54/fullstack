@@ -1,17 +1,35 @@
 ﻿import { useState } from 'react'
-import { Button, Form, Input, Modal, Typography } from 'antd'
-import { Link, useNavigate } from 'react-router-dom'
-import { authApi } from '@/shared/api/endpoints'
+import { Alert, Button, Divider, Form, Input, Modal, Select, Space, Typography } from 'antd'
+import { useQuery } from '@tanstack/react-query'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { authApi, mfaApi, oauthApi, otpApi } from '@/shared/api/endpoints'
 import { setSession } from '@/entities/session/model'
 import { useApiMutation } from '@/shared/hooks'
 import { AuthShell } from '@/shared/ui'
-import type { LoginPayload } from '@/shared/types/api'
+import { describeOAuthError } from '@/shared/lib/oauth'
+import type { AuthResponse } from '@/shared/types'
+import type {
+  ForgotPasswordPayload,
+  ForgotPasswordResponse,
+  LoginPayload,
+  LoginResult,
+  OtpChannel,
+  OtpRequestResponse,
+  RequestOtpPayload,
+  VerifyMfaPayload,
+  VerifyOtpPayload,
+  VerifyOtpResult,
+} from '@/shared/types/api'
 
 type ForgotForm = { email: string }
 type ResetForm = { email: string; code: string; newPassword: string }
+type MfaForm = { code: string }
+type OtpForm = { channel: OtpChannel; email: string; code?: string }
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const oauthError = searchParams.get('oauthError')
   const [form] = Form.useForm<LoginPayload>()
   const [forgotOpen, setForgotOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
@@ -19,20 +37,89 @@ export function LoginPage() {
   const [forgotForm] = Form.useForm<ForgotForm>()
   const [resetForm] = Form.useForm<ResetForm>()
 
-  const loginMutation = useApiMutation({
+  const [mfaChallenge, setMfaChallenge] = useState<string | null>(null)
+  const [mfaForm] = Form.useForm<MfaForm>()
+
+  const [otpOpen, setOtpOpen] = useState(false)
+  const [otpRequested, setOtpRequested] = useState(false)
+  const [otpMessage, setOtpMessage] = useState<string | null>(null)
+  const [otpDevCode, setOtpDevCode] = useState<string | null>(null)
+  const [otpForm] = Form.useForm<OtpForm>()
+
+  const completeAuth = (data: AuthResponse) => {
+    setSession({ user: data.user, accessToken: data.accessToken, refreshToken: data.refreshToken })
+    navigate('/dashboard', { replace: true })
+  }
+
+  const loginMutation = useApiMutation<LoginResult, LoginPayload>({
     mutationFn: authApi.login,
-    successMessage: 'Logged in',
+    successMessage: (data) => ('mfaRequired' in data ? 'Enter your authentication code' : 'Logged in'),
     onSuccess: (data) => {
-      setSession({ user: data.user, accessToken: data.accessToken, refreshToken: data.refreshToken })
-      navigate('/dashboard', { replace: true })
+      if ('mfaRequired' in data) {
+        mfaForm.resetFields()
+        setMfaChallenge(data.challengeToken)
+        return
+      }
+      completeAuth(data)
     },
   })
 
-  const forgotMutation = useApiMutation({
+  const mfaMutation = useApiMutation<AuthResponse, VerifyMfaPayload>({
+    mutationFn: mfaApi.verify,
+    successMessage: 'Logged in',
+    onSuccess: (data) => {
+      setMfaChallenge(null)
+      mfaForm.resetFields()
+      completeAuth(data)
+    },
+  })
+
+  const providersQuery = useQuery({
+    queryKey: ['oauth', 'providers'],
+    queryFn: oauthApi.providers,
+    retry: false,
+  })
+
+  const otpRequestMutation = useApiMutation<OtpRequestResponse, RequestOtpPayload>({
+    mutationFn: otpApi.request,
+    successMessage: (data) => data.message || 'Verification code sent',
+    onSuccess: (data) => {
+      setOtpRequested(true)
+      setOtpMessage(data.message)
+      setOtpDevCode(data.devCode ?? null)
+    },
+  })
+
+  const resetOtpState = () => {
+    setOtpOpen(false)
+    setOtpRequested(false)
+    setOtpMessage(null)
+    setOtpDevCode(null)
+    otpForm.resetFields()
+  }
+
+  const otpVerifyMutation = useApiMutation<VerifyOtpResult, VerifyOtpPayload>({
+    mutationFn: otpApi.verify,
+    successMessage: (data) => ('mfaRequired' in data ? 'Enter your authentication code' : 'Signed in'),
+    onSuccess: (data) => {
+      if ('mfaRequired' in data) {
+        resetOtpState()
+        mfaForm.resetFields()
+        setMfaChallenge(data.challengeToken)
+        return
+      }
+      if ('accessToken' in data) {
+        resetOtpState()
+        completeAuth(data)
+      }
+    },
+  })
+
+  const forgotMutation = useApiMutation<ForgotPasswordResponse, ForgotPasswordPayload>({
     mutationFn: authApi.forgotPassword,
-    successMessage: 'Reset code generated',
+    successMessage: (data) => data.message || 'If the account exists, a reset code has been sent.',
     onSuccess: (data, variables) => {
-      const code = data.code ?? data.devCode ?? null
+      const code = data.devCode ?? null
       setDevCode(code)
       resetForm.setFieldsValue({ email: variables.email, code: code ?? '' })
     },
@@ -49,17 +136,53 @@ export function LoginPage() {
     },
   })
 
+  const openOtpModal = () => {
+    otpForm.resetFields()
+    otpForm.setFieldsValue({ channel: 'email', email: form.getFieldValue('email') ?? '' })
+    setOtpRequested(false)
+    setOtpMessage(null)
+    setOtpDevCode(null)
+    setOtpOpen(true)
+  }
+
+  const closeOtpModal = () => {
+    setOtpOpen(false)
+    otpForm.resetFields()
+  }
+
+  const buildOtpPayload = (values: OtpForm): RequestOtpPayload => ({
+    channel: values.channel,
+    purpose: 'login',
+    email: values.email.trim().toLowerCase(),
+  })
+
+  const requestOtp = (values: OtpForm) => {
+    otpRequestMutation.mutate(buildOtpPayload(values))
+  }
+
+  const verifyOtp = (values: OtpForm) => {
+    if (!values.code?.trim()) return
+    otpVerifyMutation.mutate({
+      ...buildOtpPayload(values),
+      code: values.code.trim(),
+    })
+  }
+
   return (
     <>
       <AuthShell title="Sign in" subtitle="Access the API test console">
-        <Form<LoginPayload>
-          form={form}
-          layout="vertical"
-          onFinish={(v) => loginMutation.mutate(v)}
-          initialValues={{ email: 'admin@example.com', password: 'Admin123!' }}
-        >
+        {oauthError && (
+          <Alert
+            type="error"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="OAuth sign-in failed"
+            description={describeOAuthError(oauthError)}
+          />
+        )}
+        <Form<LoginPayload> form={form} name="loginForm" layout="vertical" onFinish={(v) => loginMutation.mutate(v)}>
           <Form.Item name="email" label="Email" rules={[{ required: true }, { type: 'email' }]}>
-            <Input placeholder="admin@example.com" autoComplete="email" />
+            <Input placeholder="you@example.com" autoComplete="email" />
           </Form.Item>
           <Form.Item name="password" label="Password" rules={[{ required: true }]}>
             <Input.Password placeholder="Password" autoComplete="current-password" />
@@ -68,18 +191,130 @@ export function LoginPage() {
             Sign in
           </Button>
         </Form>
-        <div style={{ marginTop: 12, textAlign: 'right' }}>
+        <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between' }}>
+          <Button type="link" size="small" onClick={openOtpModal} style={{ padding: 0 }}>
+            Sign in with one-time code
+          </Button>
           <Button type="link" size="small" onClick={() => setForgotOpen(true)} style={{ padding: 0 }}>
             Forgot password?
           </Button>
         </div>
+
+        {providersQuery.data && providersQuery.data.length > 0 && (
+          <>
+            <Divider plain>or continue with</Divider>
+            <Space direction="vertical" style={{ width: '100%' }}>
+              {providersQuery.data.map((item) => (
+                <Button
+                  key={item.provider}
+                  block
+                  disabled={!item.enabled}
+                  onClick={() => {
+                    window.location.assign(oauthApi.startUrl(item.provider))
+                  }}
+                >
+                  Continue with {item.provider === 'google' ? 'Google' : 'Yandex'}
+                  {!item.enabled ? ' (not configured)' : ''}
+                </Button>
+              ))}
+            </Space>
+          </>
+        )}
+
         <Typography.Paragraph style={{ marginTop: 8, marginBottom: 0, textAlign: 'center' }}>
           No account? <Link to="/register">Register</Link>
         </Typography.Paragraph>
-        <Typography.Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0, fontSize: 12 }}>
-          Seeded: admin@example.com / Admin123! · manager@example.com / Manager123! · user@example.com / User123!
-        </Typography.Paragraph>
       </AuthShell>
+
+      <Modal
+        title="Two-factor authentication"
+        open={mfaChallenge !== null}
+        onCancel={() => {
+          setMfaChallenge(null)
+          mfaForm.resetFields()
+        }}
+        footer={null}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary">
+          Enter the 6-digit code from your authenticator app or one of your backup codes.
+        </Typography.Paragraph>
+        <Form<MfaForm>
+          form={mfaForm}
+          name="loginMfaForm"
+          layout="vertical"
+          onFinish={(v) => {
+            if (!mfaChallenge) return
+            mfaMutation.mutate({ challengeToken: mfaChallenge, code: v.code.trim() })
+          }}
+        >
+          <Form.Item name="code" label="Authentication code" rules={[{ required: true }]}>
+            <Input autoComplete="one-time-code" placeholder="123456" maxLength={16} />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block loading={mfaMutation.isPending}>
+            Verify
+          </Button>
+        </Form>
+      </Modal>
+
+      <Modal title="Sign in with one-time code" open={otpOpen} onCancel={closeOtpModal} footer={null} destroyOnHidden>
+        <Form<OtpForm>
+          form={otpForm}
+          name="loginOtpForm"
+          layout="vertical"
+          onFinish={otpRequested ? verifyOtp : requestOtp}
+          initialValues={{ channel: 'email' }}
+        >
+          <Form.Item name="channel" label="Delivery channel" rules={[{ required: true }]}>
+            <Select
+              disabled={otpRequested}
+              options={[
+                { value: 'email', label: 'Email' },
+                { value: 'sms', label: 'SMS (phone on file)' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="email" label="Email" rules={[{ required: true }, { type: 'email' }]}>
+            <Input placeholder="user@example.com" autoComplete="email" disabled={otpRequested} />
+          </Form.Item>
+          {otpRequested && (
+            <Form.Item name="code" label="Verification code" rules={[{ required: true, min: 6 }]}>
+              <Input placeholder="123456" autoComplete="one-time-code" maxLength={6} />
+            </Form.Item>
+          )}
+          {otpMessage && (
+            <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+              {otpMessage}
+            </Typography.Paragraph>
+          )}
+          {otpDevCode && (
+            <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+              Dev code: <Typography.Text code>{otpDevCode}</Typography.Text>
+            </Typography.Paragraph>
+          )}
+          <Space direction="vertical" style={{ width: '100%' }}>
+            {!otpRequested ? (
+              <Button type="primary" htmlType="submit" block loading={otpRequestMutation.isPending}>
+                Send code
+              </Button>
+            ) : (
+              <>
+                <Button type="primary" htmlType="submit" block loading={otpVerifyMutation.isPending}>
+                  Verify code
+                </Button>
+                <Button
+                  type="link"
+                  block
+                  loading={otpRequestMutation.isPending}
+                  onClick={() => void otpForm.validateFields().then(requestOtp)}
+                >
+                  Resend code
+                </Button>
+              </>
+            )}
+          </Space>
+        </Form>
+      </Modal>
 
       <Modal
         title="Forgot password"
@@ -88,12 +323,12 @@ export function LoginPage() {
         footer={null}
         destroyOnHidden
       >
-        <Form form={forgotForm} layout="vertical" onFinish={(v) => forgotMutation.mutate(v)}>
+        <Form form={forgotForm} name="forgotPasswordForm" layout="vertical" onFinish={(v) => forgotMutation.mutate(v)}>
           <Form.Item name="email" label="Email" rules={[{ required: true }, { type: 'email' }]}>
             <Input placeholder="user@example.com" />
           </Form.Item>
           <Button type="primary" htmlType="submit" block loading={forgotMutation.isPending}>
-            Generate reset code
+            Send reset code
           </Button>
         </Form>
         {devCode && (
@@ -114,7 +349,7 @@ export function LoginPage() {
       </Modal>
 
       <Modal title="Reset password" open={resetOpen} onCancel={() => setResetOpen(false)} footer={null} destroyOnHidden>
-        <Form form={resetForm} layout="vertical" onFinish={(v) => resetMutation.mutate(v)}>
+        <Form form={resetForm} name="resetPasswordForm" layout="vertical" onFinish={(v) => resetMutation.mutate(v)}>
           <Form.Item name="email" label="Email" rules={[{ required: true }, { type: 'email' }]}>
             <Input />
           </Form.Item>
@@ -124,7 +359,13 @@ export function LoginPage() {
           <Form.Item
             name="newPassword"
             label="New password"
-            rules={[{ required: true, min: 8 }]}
+            rules={[
+              { required: true, message: 'Enter a new password' },
+              {
+                pattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/,
+                message: 'Min 8 chars with uppercase, lowercase and a digit',
+              },
+            ]}
             extra="Min 8 chars with uppercase, lowercase and a digit."
           >
             <Input.Password autoComplete="new-password" />
