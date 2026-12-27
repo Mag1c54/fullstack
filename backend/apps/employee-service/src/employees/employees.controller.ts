@@ -55,6 +55,7 @@ export class EmployeesController {
   }
 
   @Get()
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({
     summary: 'List employees with pagination/filter/sort (cached in Redis)',
   })
@@ -63,6 +64,7 @@ export class EmployeesController {
   }
 
   @Get(':id')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Get employee by id (cached in Redis)' })
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.employeesService.findOne(id);
