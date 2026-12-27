@@ -5,8 +5,14 @@ import {
   VERSION_NEUTRAL,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { HealthCheckService, HealthIndicatorService } from '@nestjs/terminus';
+import { DataSource } from 'typeorm';
 import { Public } from '@app/common/common/decorators/public.decorator.js';
 import { evaluateServiceHealth } from '@app/common/health/service-health.js';
 import { KafkaService } from '@app/common/kafka/kafka.module.js';
@@ -21,18 +27,30 @@ export class HealthController {
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly kafkaService: KafkaService,
+    private readonly dataSource: DataSource,
   ) {}
 
   @Public()
   @Get('health')
-  @ApiOperation({ summary: 'Liveness and dependency health check (Redis, Kafka)' })
+  @ApiOperation({
+    summary: 'Liveness and dependency health check (Redis, Kafka)',
+  })
   @ApiOkResponse({ description: 'Service and dependencies are healthy' })
-  @ApiServiceUnavailableResponse({ description: 'One or more dependencies are unavailable' })
+  @ApiServiceUnavailableResponse({
+    description: 'One or more dependencies are unavailable',
+  })
   async getHealth() {
     const result = await evaluateServiceHealth(
       this.healthCheckService,
       this.healthIndicatorService,
       [
+        {
+          key: 'database',
+          probe: async () => {
+            await this.dataSource.query('SELECT 1');
+            return 'up';
+          },
+        },
         {
           key: 'redis',
           probe: async () => {
@@ -57,6 +75,7 @@ export class HealthController {
       message: result.healthy
         ? 'Service is healthy'
         : 'One or more dependencies are unavailable',
+      database: result.values.database,
       redis: result.values.redis,
       kafka: result.values.kafka,
       uptimeSeconds: Math.round(process.uptime()),

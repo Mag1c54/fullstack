@@ -9,6 +9,7 @@ import { ObserveInstrument } from './observe.js';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(NotificationAppModule, {
     bufferLogs: true,
+    rawBody: true,
     instrument: ObserveInstrument,
   });
   const logger = new Logger('NotificationService');
