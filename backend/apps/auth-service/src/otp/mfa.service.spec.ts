@@ -176,6 +176,19 @@ describe('MfaService', () => {
     );
   });
 
+  it('rejects a truncated GCM authentication tag on the MFA secret', async () => {
+    const { service, records } = createService();
+    const setup = await service.setup(1, 'user@example.com');
+    const record = records[0]!;
+    const parts = record.secretEncrypted.split('.');
+    parts[1] = Buffer.from('short').toString('base64');
+    record.secretEncrypted = parts.join('.');
+
+    await expect(
+      service.enable(1, await generate({ secret: setup.secret })),
+    ).rejects.toThrow();
+  });
+
   it('verifies a challenge with TOTP and consumes the challenge', async () => {
     const { service } = createService();
     const setup = await service.setup(1, 'user@example.com');

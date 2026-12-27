@@ -322,6 +322,7 @@ export class MfaService {
       'aes-256-gcm',
       this.deriveKey(),
       Buffer.from(ivPart, 'base64'),
+      { authTagLength: 16 },
     );
     decipher.setAuthTag(Buffer.from(tagPart, 'base64'));
     return Buffer.concat([
