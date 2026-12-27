@@ -5,15 +5,46 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AuthAppModule } from '../../apps/auth-service/src/app.module.js';
 import { SeedService } from '../../apps/auth-service/src/database/seeds/seed.service.js';
+import { NotificationClient } from '../../apps/auth-service/src/otp/notification.client.js';
+import { NotificationAppModule } from '../../apps/notification-service/src/app.module.js';
+import { ReportAppModule } from '../../apps/report-service/src/app.module.js';
+import { ReportDataClient } from '../../apps/report-service/src/reports/report-data.client.js';
 import { configureApp } from '../../libs/common/src/bootstrap/configure-app.js';
 import { RedisService } from '../../libs/common/src/redis/redis.service.js';
+
+const AUTH_REDIS_PREFIXES = [
+  'rate-limit:login:',
+  'rate-limit:password-reset:',
+  'refresh-token:user:',
+  'password-reset:',
+  'password-reset-attempts:',
+  'otp:',
+  'mfa:',
+  'oauth:',
+];
+
+const NOTIFICATION_REDIS_PREFIXES = [
+  'email:',
+  'sms:',
+  'webhook:',
+  'notification:',
+];
 
 export async function createTestApp(): Promise<INestApplication> {
   const moduleFixture = await Test.createTestingModule({
     imports: [AuthAppModule],
-  }).compile();
+  })
+    .overrideProvider(NotificationClient)
+    .useValue({
+      sendEmail: async () => undefined,
+      sendSms: async () => undefined,
+    })
+    .compile();
 
-  const app = moduleFixture.createNestApplication({ logger: false });
+  const app = moduleFixture.createNestApplication({
+    logger: false,
+    rawBody: true,
+  });
   const configService = app.get(ConfigService);
   await configureApp(app, configService, {
     websockets: true,
@@ -24,14 +55,71 @@ export async function createTestApp(): Promise<INestApplication> {
   const dataSource = app.get(DataSource);
   await resetDatabase(dataSource);
   const redisService = app.get(RedisService);
-  await Promise.all([
-    redisService.delByPrefix('rate-limit:login:'),
-    redisService.delByPrefix('rate-limit:password-reset:'),
-    redisService.delByPrefix('refresh-token:user:'),
-    redisService.delByPrefix('password-reset:'),
-    redisService.delByPrefix('password-reset-attempts:'),
-  ]);
+  await Promise.all(
+    AUTH_REDIS_PREFIXES.map((prefix) => redisService.delByPrefix(prefix)),
+  );
   await app.get(SeedService).run();
+
+  return app;
+}
+
+export async function createNotificationTestApp(): Promise<INestApplication> {
+  const moduleFixture = await Test.createTestingModule({
+    imports: [NotificationAppModule],
+  }).compile();
+
+  const app = moduleFixture.createNestApplication({
+    logger: false,
+    rawBody: true,
+  });
+  const configService = app.get(ConfigService);
+  await configureApp(app, configService, {
+    websockets: false,
+    swagger: false,
+  });
+  await app.init();
+
+  const dataSource = app.get(DataSource);
+  await resetDatabase(dataSource);
+  const redisService = app.get(RedisService);
+  await Promise.all(
+    NOTIFICATION_REDIS_PREFIXES.map((prefix) =>
+      redisService.delByPrefix(prefix),
+    ),
+  );
+
+  return app;
+}
+
+export async function createReportTestApp(dataClient: {
+  fetchRows: (
+    type: string,
+    params: Record<string, unknown>,
+    maxRows: number,
+  ) => Promise<Record<string, unknown>[]>;
+}): Promise<INestApplication> {
+  const moduleFixture = await Test.createTestingModule({
+    imports: [ReportAppModule],
+  })
+    .overrideProvider(ReportDataClient)
+    .useValue(dataClient)
+    .compile();
+
+  const app = moduleFixture.createNestApplication({
+    logger: false,
+    rawBody: true,
+  });
+  const configService = app.get(ConfigService);
+  await configureApp(app, configService, {
+    websockets: false,
+    swagger: false,
+  });
+  await app.init();
+
+  const dataSource = app.get(DataSource);
+  await resetDatabase(dataSource);
+  const redisService = app.get(RedisService);
+  await redisService.delByPrefix('report:');
 
   return app;
 }
@@ -73,4 +161,14 @@ export async function login(
 
 export function bearer(token: string): { Authorization: string } {
   return { Authorization: `Bearer ${token}` };
+}
+
+export function trustedUser(
+  userId: number,
+  role = 'user',
+): Record<string, string> {
+  return {
+    'x-user-id': String(userId),
+    'x-user-role': role,
+  };
 }

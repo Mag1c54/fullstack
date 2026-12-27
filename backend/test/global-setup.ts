@@ -6,9 +6,32 @@ import { ChatMessage } from '../apps/auth-service/src/chat/chat-message.entity.j
 import { OrderItem } from '../apps/auth-service/src/orders/order-item.entity.js';
 import { Order } from '../apps/auth-service/src/orders/order.entity.js';
 import { Product } from '../apps/auth-service/src/products/product.entity.js';
+import { OAuthAccount } from '../apps/auth-service/src/oauth/oauth-account.entity.js';
+import { PaymentEvent } from '../apps/auth-service/src/payments/payment-event.entity.js';
+import { PaymentRefund } from '../apps/auth-service/src/payments/payment-refund.entity.js';
+import { Payment } from '../apps/auth-service/src/payments/payment.entity.js';
+import { UserMfa } from '../apps/auth-service/src/otp/user-mfa.entity.js';
+import { IncomingWebhookEvent } from '../apps/notification-service/src/webhooks/incoming-webhook-event.entity.js';
+import { WebhookDeliveryAttempt } from '../apps/notification-service/src/webhooks/webhook-delivery-attempt.entity.js';
+import { WebhookDelivery } from '../apps/notification-service/src/webhooks/webhook-delivery.entity.js';
+import { WebhookEndpoint } from '../apps/notification-service/src/webhooks/webhook-endpoint.entity.js';
+import { WebhookEvent } from '../apps/notification-service/src/webhooks/webhook-event.entity.js';
 import { User } from '../apps/auth-service/src/users/user.entity.js';
 import { Department } from '../apps/employee-service/src/departments/department.entity.js';
 import { Employee } from '../apps/employee-service/src/employees/employee.entity.js';
+import { EmailCampaign } from '../apps/notification-service/src/email/email-campaign.entity.js';
+import { EmailDelivery } from '../apps/notification-service/src/email/email-delivery.entity.js';
+import { EmailSuppression } from '../apps/notification-service/src/email/email-suppression.entity.js';
+import { EmailTemplate } from '../apps/notification-service/src/email/email-template.entity.js';
+import { NotificationDelivery } from '../apps/notification-service/src/notifications/notification-delivery.entity.js';
+import { NotificationPreference } from '../apps/notification-service/src/notifications/notification-preference.entity.js';
+import { Notification } from '../apps/notification-service/src/notifications/notification.entity.js';
+import { SmsCampaign } from '../apps/notification-service/src/sms/sms-campaign.entity.js';
+import { SmsMessage } from '../apps/notification-service/src/sms/sms-message.entity.js';
+import { SmsOptOut } from '../apps/notification-service/src/sms/sms-opt-out.entity.js';
+import { SmsTemplate } from '../apps/notification-service/src/sms/sms-template.entity.js';
+import { ReportJob } from '../apps/report-service/src/reports/report-job.entity.js';
+import { ReportSchedule } from '../apps/report-service/src/reports/report-schedule.entity.js';
 import { Task } from '../apps/task-service/src/tasks/task.entity.js';
 import { OutboxEvent } from '../libs/common/src/outbox/outbox-event.entity.js';
 
@@ -47,6 +70,11 @@ export default async function globalSetup(): Promise<void> {
         OrderItem,
         AuditLog,
         ChatMessage,
+        UserMfa,
+        OAuthAccount,
+        Payment,
+        PaymentRefund,
+        PaymentEvent,
       ],
     },
     {
@@ -56,6 +84,31 @@ export default async function globalSetup(): Promise<void> {
     {
       name: process.env.TASK_DB_DATABASE ?? 'task_test',
       entities: [Task, OutboxEvent],
+    },
+    {
+      name: process.env.NOTIFICATION_DB_DATABASE ?? 'notification_test',
+      entities: [
+        Notification,
+        NotificationPreference,
+        NotificationDelivery,
+        EmailTemplate,
+        EmailCampaign,
+        EmailDelivery,
+        EmailSuppression,
+        SmsTemplate,
+        SmsCampaign,
+        SmsMessage,
+        SmsOptOut,
+        WebhookEndpoint,
+        WebhookDelivery,
+        WebhookDeliveryAttempt,
+        WebhookEvent,
+        IncomingWebhookEvent,
+      ],
+    },
+    {
+      name: process.env.REPORT_DB_DATABASE ?? 'report_test',
+      entities: [ReportJob, ReportSchedule],
     },
   ];
 
