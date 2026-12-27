@@ -23,3 +23,7 @@ export const PASSWORD_RESET_RATE_LIMIT_MAX = 10;
 export const PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS = 900;
 
 export const NOTIFICATIONS_QUEUE = 'notifications';
+export const EMAIL_QUEUE = 'email';
+export const SMS_QUEUE = 'sms';
+export const WEBHOOKS_QUEUE = 'webhooks';
+export const REPORTS_QUEUE = 'reports';

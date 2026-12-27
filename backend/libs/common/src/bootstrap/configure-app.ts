@@ -23,6 +23,11 @@ export interface ConfigureAppOptions {
   globalPrefix?: string | null;
   /** Enable URI versioning (defaults to true for domain services). */
   versioning?: boolean;
+  /**
+   * Express `trust proxy` setting. Defaults to `app.trustProxy` from config
+   * (0 unless TRUST_PROXY is set). The API gateway must keep this disabled.
+   */
+  trustProxy?: number | boolean;
 }
 
 function flattenValidationErrors(
@@ -58,9 +63,14 @@ export async function configureApp(
     swagger = true,
     globalPrefix = 'api',
     versioning = true,
+    trustProxy,
   } = options;
 
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
+  const httpInstance = app.getHttpAdapter().getInstance();
+  httpInstance.disable('x-powered-by');
+  const resolvedTrustProxy =
+    trustProxy ?? configService.get<number>('app.trustProxy') ?? 0;
+  httpInstance.set('trust proxy', resolvedTrustProxy);
 
   const corsOrigins = configService.getOrThrow<string[]>('app.corsOrigins');
   const corsPolicy = buildCorsPolicy(corsOrigins);
@@ -73,8 +83,9 @@ export async function configureApp(
       'Authorization',
       'X-Request-Id',
       'X-Trace-Id',
+      'Idempotency-Key',
     ],
-    exposedHeaders: ['X-Request-Id', 'X-Trace-Id'],
+    exposedHeaders: ['X-Request-Id', 'X-Trace-Id', 'Content-Disposition'],
   });
 
   if (websockets) {
@@ -113,7 +124,8 @@ export async function configureApp(
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
 
-  if (swagger) {
+  const nodeEnv = configService.get<string>('app.nodeEnv') ?? 'development';
+  if (swagger && nodeEnv !== 'production') {
     setupSwagger(app, configService);
   }
 }

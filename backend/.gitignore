@@ -18,9 +18,10 @@ lerna-debug.log*
 # OS
 .DS_Store
 
-# Tests
+# Tests / runtime storage
 /coverage
 /.nyc_output
+/storage
 
 # IDEs and editors
 /.idea

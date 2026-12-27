@@ -1,12 +1,15 @@
 import type { ConfigService } from '@nestjs/config';
 import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
 
-export type ServiceDatabaseKey = 'auth' | 'employee' | 'task';
+export type ServiceDatabaseKey =
+  'auth' | 'employee' | 'task' | 'notification' | 'report';
 
 const DATABASE_KEY: Record<ServiceDatabaseKey, string> = {
   auth: 'database.authDatabase',
   employee: 'database.employeeDatabase',
   task: 'database.taskDatabase',
+  notification: 'database.notificationDatabase',
+  report: 'database.reportDatabase',
 };
 
 export function createTypeOrmOptions(

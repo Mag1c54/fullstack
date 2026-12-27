@@ -19,7 +19,6 @@ export function setupSwagger(
         'S3-compatible object storage is used for employee images (file keys stored in PostgreSQL).',
         '',
         'Version 1 lives under `/api/v1`, version 2 under `/api/v2`.',
-        'Seeded users: admin@example.com / Admin123!, manager@example.com / Manager123!, user@example.com / User123!.',
       ].join('\n'),
     )
     .setVersion('1.0.0')
