@@ -35,3 +35,16 @@ export function toDateRangeParams(range?: [Dayjs | null, Dayjs | null] | null) {
     dateTo: range?.[1] ? range[1].endOf('day').toISOString() : undefined,
   }
 }
+
+export function formatMinorMoney(amountMinor: number | null | undefined, currency = 'RUB'): string {
+  if (amountMinor === null || amountMinor === undefined) return '-'
+  const amount = amountMinor / 100
+  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).format(amount)
+}
+
+export function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}

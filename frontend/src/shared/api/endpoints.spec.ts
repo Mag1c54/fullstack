@@ -8,12 +8,22 @@ import {
   authApi,
   chatApi,
   departmentsApi,
+  emailApi,
   employeesApi,
+  mfaApi,
+  notificationsApi,
+  oauthApi,
   ordersApi,
+  otpApi,
+  parseContentDispositionFileName,
+  paymentsApi,
   productsApi,
+  reportsApi,
+  smsApi,
   systemApi,
   tasksApi,
   usersApi,
+  webhooksApi,
 } from './endpoints'
 import { http, rawHttp } from './http'
 
@@ -290,5 +300,344 @@ describe('API endpoints contract', () => {
     expect(calls[0]).toMatchObject({ method: 'get', url: '/', baseURL: '' })
     expect(calls[1]).toMatchObject({ method: 'get', url: '/health', baseURL: '' })
     expect(calls[2]).toMatchObject({ method: 'get', url: '/v1/health/redis' })
+  })
+
+  it('calls OTP, MFA and OAuth endpoints', async () => {
+    responder = (config) => {
+      if (config.url === '/v1/auth/otp/request') return { message: 'sent', devCode: '123456' }
+      if (config.url === '/v1/auth/otp/verify') return authResponse
+      if (config.url === '/v1/auth/mfa/status') return { data: { enabled: false } }
+      if (config.url === '/v1/auth/mfa/setup')
+        return { data: { secret: 'S', otpauthUrl: 'otpauth://x', qrCodeDataUrl: 'data:image/png;base64,AA' } }
+      if (config.url === '/v1/auth/mfa/enable') return { data: { enabled: true, backupCodes: ['a', 'b'] } }
+      if (config.url === '/v1/auth/mfa/verify') return authResponse
+      if (config.url === '/v1/auth/oauth/providers') return { data: [{ provider: 'google', enabled: false }] }
+      if (config.url === '/v1/auth/oauth/accounts') return { data: [] }
+      if (config.url === '/v1/auth/oauth/google/exchange') return authResponse
+      return { data: { success: true } }
+    }
+
+    await expect(otpApi.request({ channel: 'email', purpose: 'login', email: user.email })).resolves.toEqual({
+      message: 'sent',
+      devCode: '123456',
+    })
+    await expect(
+      otpApi.verify({ channel: 'email', purpose: 'login', email: user.email, code: '123456' }),
+    ).resolves.toEqual(authResponse)
+    await expect(mfaApi.status()).resolves.toEqual({ enabled: false })
+    await expect(mfaApi.setup()).resolves.toMatchObject({ secret: 'S' })
+    await expect(mfaApi.enable('123456')).resolves.toEqual({ enabled: true, backupCodes: ['a', 'b'] })
+    await expect(mfaApi.verify({ challengeToken: 'c', code: '123456' })).resolves.toEqual(authResponse)
+    await expect(oauthApi.providers()).resolves.toEqual([{ provider: 'google', enabled: false }])
+    await expect(oauthApi.accounts()).resolves.toEqual([])
+    await expect(oauthApi.exchange('google', 'code-1')).resolves.toEqual(authResponse)
+    await expect(oauthApi.unlink('google')).resolves.toEqual({ success: true })
+
+    expect(calls[0]).toMatchObject({ method: 'post', url: '/v1/auth/otp/request' })
+    expect(calls[8]).toMatchObject({ method: 'post', url: '/v1/auth/oauth/google/exchange' })
+    expect(body(calls[8])).toEqual({ code: 'code-1' })
+    expect(calls[9]).toMatchObject({ method: 'delete', url: '/v1/auth/oauth/accounts/google' })
+    expect(oauthApi.startUrl('yandex')).toMatch(/\/v1\/auth\/oauth\/yandex\/start$/)
+  })
+
+  it('handles forgot-password, MFA challenges and OAuth link start', async () => {
+    responder = (config) => {
+      if (config.url === '/v1/auth/forgot-password') {
+        return { message: 'If the account exists, a reset code has been generated.', devCode: '111222' }
+      }
+      if (config.url === '/v1/auth/reset-password') return { success: true }
+      if (config.url === '/v1/auth/otp/verify') {
+        return { mfaRequired: true, challengeToken: 'otp-challenge' }
+      }
+      if (config.url === '/v1/auth/oauth/google/exchange') {
+        return { mfaRequired: true, challengeToken: 'oauth-challenge' }
+      }
+      if (config.url === '/v1/auth/oauth/google/link') {
+        return { data: { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s1' } }
+      }
+      return {}
+    }
+
+    await expect(authApi.forgotPassword({ email: user.email })).resolves.toEqual({
+      message: 'If the account exists, a reset code has been generated.',
+      devCode: '111222',
+    })
+    await expect(
+      authApi.resetPassword({ email: user.email, code: '111222', newPassword: 'NewStrongPass1' }),
+    ).resolves.toEqual({ success: true })
+    await expect(
+      otpApi.verify({ channel: 'email', purpose: 'login', email: user.email, code: '123456' }),
+    ).resolves.toEqual({ mfaRequired: true, challengeToken: 'otp-challenge' })
+    await expect(oauthApi.exchange('google', 'code-1')).resolves.toEqual({
+      mfaRequired: true,
+      challengeToken: 'oauth-challenge',
+    })
+    await expect(oauthApi.link('google')).resolves.toBe('https://accounts.google.com/o/oauth2/v2/auth?state=s1')
+
+    expect(calls[0]).toMatchObject({ method: 'post', url: '/v1/auth/forgot-password' })
+    expect(calls[1]).toMatchObject({ method: 'post', url: '/v1/auth/reset-password' })
+    expect(calls[4]).toMatchObject({ method: 'post', url: '/v1/auth/oauth/google/link' })
+  })
+
+  it('parses Content-Disposition file names including RFC 5987 encoding', () => {
+    expect(parseContentDispositionFileName('attachment; filename="orders.xlsx"')).toBe('orders.xlsx')
+    expect(
+      parseContentDispositionFileName(
+        `attachment; filename="report.xlsx"; filename*=UTF-8''%D0%BE%D1%82%D1%87%D1%91%D1%82.xlsx`,
+      ),
+    ).toBe('отчёт.xlsx')
+    expect(parseContentDispositionFileName('attachment; filename=plain.csv')).toBe('plain.csv')
+    expect(parseContentDispositionFileName(undefined)).toBeNull()
+  })
+
+  it('unwraps notifications and preferences', async () => {
+    const notification = {
+      id: 'n1',
+      userId: 1,
+      type: 'order.paid',
+      title: 'Paid',
+      body: 'Order paid',
+      data: null,
+      readAt: null,
+      dedupeKey: 'k',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    responder = (config) => {
+      if (config.url === '/v1/notifications') return { data: [notification], meta }
+      if (config.url === '/v1/notifications/unread-count') return { data: { count: 3 } }
+      if (config.url === '/v1/notifications/preferences')
+        return { data: [{ type: 'order.paid', channel: 'in_app', enabled: true }] }
+      if (config.url === '/v1/notifications/read-all') return { data: { updated: 2 } }
+      return { data: notification }
+    }
+
+    await expect(notificationsApi.list({ page: 1, unreadOnly: true })).resolves.toEqual({
+      data: [notification],
+      meta,
+    })
+    await expect(notificationsApi.unreadCount()).resolves.toBe(3)
+    await expect(notificationsApi.preferences()).resolves.toEqual([
+      { type: 'order.paid', channel: 'in_app', enabled: true },
+    ])
+    await expect(notificationsApi.markAllRead()).resolves.toEqual({ updated: 2 })
+    await expect(notificationsApi.markRead('n1')).resolves.toEqual(notification)
+    expect(calls[0]).toMatchObject({
+      method: 'get',
+      url: '/v1/notifications',
+      params: { page: 1, unreadOnly: true },
+    })
+    expect(calls[4]).toMatchObject({ method: 'patch', url: '/v1/notifications/n1/read' })
+  })
+
+  it('calls email and SMS campaign endpoints', async () => {
+    const campaign = { id: 'c1', name: 'Campaign', templateCode: 'tpl', status: 'draft' }
+    responder = (config) => {
+      if (config.url === '/v1/email/campaigns') return { data: [campaign], meta }
+      if (config.url === '/v1/email/campaigns/c1/send') return { data: { ...campaign, status: 'sending' } }
+      if (config.url === '/v1/email/campaigns/c1/deliveries') return { data: [], meta }
+      if (config.url === '/v1/sms/campaigns/c1/send') return { data: { ...campaign, status: 'sending' } }
+      if (config.url === '/v1/sms/opt-outs') return { data: [], meta }
+      return { data: campaign }
+    }
+
+    await expect(emailApi.listCampaigns({ page: 1 })).resolves.toEqual({ data: [campaign], meta })
+    await expect(emailApi.sendCampaign('c1')).resolves.toMatchObject({ status: 'sending' })
+    await expect(emailApi.deliveries('c1', { page: 1 })).resolves.toEqual({ data: [], meta })
+    await expect(emailApi.testCampaign('c1', 'test@example.com')).resolves.toEqual(campaign)
+    await expect(smsApi.sendCampaign('c1')).resolves.toMatchObject({ status: 'sending' })
+    await expect(smsApi.listOptOuts()).resolves.toEqual({ data: [], meta })
+    await expect(smsApi.testCampaign('c1', '+79991234567')).resolves.toEqual(campaign)
+
+    expect(calls[3]).toMatchObject({ method: 'post', url: '/v1/email/campaigns/c1/test' })
+    expect(body(calls[3])).toEqual({ email: 'test@example.com' })
+    expect(calls[6]).toMatchObject({ method: 'post', url: '/v1/sms/campaigns/c1/test' })
+    expect(body(calls[6])).toEqual({ phone: '+79991234567' })
+  })
+
+  it('sends Idempotency-Key headers for payments and unwraps refunds', async () => {
+    const payment = {
+      id: 'p1',
+      orderId: 6,
+      userId: 1,
+      provider: 'mock',
+      providerPaymentId: 'mock-1',
+      amountMinor: 5000,
+      currency: 'RUB',
+      status: 'pending',
+      idempotencyKey: 'key-1',
+      confirmationUrl: null,
+      description: null,
+      paidAt: null,
+      metadata: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    const refund = {
+      id: 'r1',
+      paymentId: 'p1',
+      providerRefundId: null,
+      amountMinor: 5000,
+      currency: 'RUB',
+      status: 'pending',
+      reason: null,
+      idempotencyKey: 'key-2',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    responder = (config) => {
+      if (config.url === '/v1/payments') return { data: payment }
+      if (config.url === '/v1/payments/p1') return { data: payment }
+      if (config.url === '/v1/payments/p1/refund') return { data: refund }
+      return { data: { ...payment, status: 'succeeded' } }
+    }
+
+    await expect(paymentsApi.create({ orderId: 6 }, 'key-1')).resolves.toEqual(payment)
+    await expect(paymentsApi.get('p1')).resolves.toEqual(payment)
+    await expect(paymentsApi.refund('p1', { amountMinor: 5000 }, 'key-2')).resolves.toEqual(refund)
+    await expect(paymentsApi.confirmMock('p1')).resolves.toMatchObject({ status: 'succeeded' })
+
+    expect(calls[0]).toMatchObject({ method: 'post', url: '/v1/payments' })
+    expect(calls[0]?.headers?.['Idempotency-Key']).toBe('key-1')
+    expect(calls[2]?.headers?.['Idempotency-Key']).toBe('key-2')
+    expect(calls[3]).toMatchObject({ method: 'post', url: '/v1/payments/p1/mock/confirm' })
+  })
+
+  it('calls report jobs, schedules and download endpoints', async () => {
+    const job = {
+      id: 'j1',
+      userId: 1,
+      type: 'orders',
+      format: 'xlsx',
+      params: {},
+      status: 'completed',
+      progress: 100,
+      fileKey: 'reports/j1.xlsx',
+      fileName: 'orders.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      sizeBytes: 100,
+      error: null,
+      attempts: 1,
+      startedAt: null,
+      completedAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    const schedule = {
+      id: 's1',
+      userId: 1,
+      type: 'orders',
+      format: 'xlsx',
+      cron: '0 9 * * 1',
+      params: {},
+      recipients: [],
+      enabled: true,
+      nextRunAt: null,
+      lastRunAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    responder = (config) => {
+      if (config.url === '/v1/reports/jobs' && config.method === 'get') return { data: [job], meta }
+      if (config.url === '/v1/reports/jobs' && config.method === 'post') return { data: job }
+      if (config.url === '/v1/reports/jobs/j1') return { data: job }
+      if (config.url === '/v1/reports/jobs/j1/download') return new Blob(['xlsx'])
+      if (config.url === '/v1/reports/schedules' && config.method === 'get') return { data: [schedule], meta }
+      return { data: schedule }
+    }
+
+    await expect(reportsApi.listJobs({ page: 1 })).resolves.toEqual({ data: [job], meta })
+    await expect(reportsApi.createJob({ type: 'orders', format: 'xlsx' })).resolves.toEqual(job)
+    await expect(reportsApi.getJob('j1')).resolves.toEqual(job)
+    const downloaded = await reportsApi.downloadJob('j1')
+    expect(downloaded.blob).toBeInstanceOf(Blob)
+    await expect(reportsApi.listSchedules()).resolves.toEqual({ data: [schedule], meta })
+    await expect(reportsApi.createSchedule({ type: 'orders', format: 'xlsx', cron: '0 9 * * 1' })).resolves.toEqual(
+      schedule,
+    )
+    await expect(reportsApi.updateSchedule('s1', { enabled: false })).resolves.toEqual(schedule)
+    await expect(reportsApi.removeSchedule('s1')).resolves.toEqual(schedule)
+
+    expect(calls[3]).toMatchObject({
+      method: 'get',
+      url: '/v1/reports/jobs/j1/download',
+      responseType: 'blob',
+    })
+    expect(calls[5]).toMatchObject({ method: 'post', url: '/v1/reports/schedules' })
+    expect(calls[6]).toMatchObject({ method: 'patch', url: '/v1/reports/schedules/s1' })
+  })
+
+  it('calls webhook endpoints, deliveries and events', async () => {
+    const endpoint = {
+      id: 'e1',
+      url: 'https://example.com/hook',
+      description: null,
+      events: ['order.paid.v1'],
+      isActive: true,
+      createdBy: 1,
+      previousSecretExpiresAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    const delivery = {
+      id: 'd1',
+      endpointId: 'e1',
+      eventId: 'ev1',
+      eventType: 'order.paid.v1',
+      payload: {},
+      status: 'pending',
+      attempts: 0,
+      lastStatusCode: null,
+      lastError: null,
+      lastResponseSnippet: null,
+      nextAttemptAt: null,
+      deliveredAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    responder = (config) => {
+      if (config.url === '/v1/webhooks/endpoints' && config.method === 'get') return { data: [endpoint], meta }
+      if (config.url === '/v1/webhooks/endpoints' && config.method === 'post')
+        return { data: { ...endpoint, secret: 'whsec_1' } }
+      if (config.url === '/v1/webhooks/endpoints/e1') return { data: endpoint }
+      if (config.url === '/v1/webhooks/endpoints/e1/test')
+        return { data: { deliveryId: 'd1', eventId: 'ev1', status: 'pending' } }
+      if (config.url === '/v1/webhooks/endpoints/e1/rotate-secret')
+        return { data: { id: 'e1', secret: 'whsec_2', previousSecretExpiresAt: '2026-01-02T00:00:00.000Z' } }
+      if (config.url === '/v1/webhooks/deliveries') return { data: [delivery], meta }
+      if (config.url === '/v1/webhooks/deliveries/d1') return { data: { ...delivery, attemptHistory: [] } }
+      if (config.url === '/v1/webhooks/deliveries/d1/retry') return { data: delivery }
+      if (config.url === '/v1/webhooks/events') return { data: { catalog: ['order.paid.v1'], recent: [] } }
+      return { data: endpoint }
+    }
+
+    await expect(webhooksApi.listEndpoints()).resolves.toEqual({ data: [endpoint], meta })
+    await expect(webhooksApi.createEndpoint({ url: endpoint.url, events: endpoint.events })).resolves.toMatchObject({
+      secret: 'whsec_1',
+    })
+    await expect(webhooksApi.getEndpoint('e1')).resolves.toEqual(endpoint)
+    await expect(webhooksApi.updateEndpoint('e1', { isActive: false })).resolves.toEqual(endpoint)
+    await expect(webhooksApi.testEndpoint('e1')).resolves.toEqual({
+      deliveryId: 'd1',
+      eventId: 'ev1',
+      status: 'pending',
+    })
+    await expect(webhooksApi.rotateSecret('e1')).resolves.toMatchObject({ secret: 'whsec_2' })
+    await expect(webhooksApi.listDeliveries({ status: 'failed' })).resolves.toEqual({
+      data: [delivery],
+      meta,
+    })
+    await expect(webhooksApi.getDelivery('d1')).resolves.toMatchObject({ attemptHistory: [] })
+    await expect(webhooksApi.retryDelivery('d1')).resolves.toEqual(delivery)
+    await expect(webhooksApi.events()).resolves.toEqual({ catalog: ['order.paid.v1'], recent: [] })
+    await expect(webhooksApi.removeEndpoint('e1')).resolves.toEqual(endpoint)
+
+    expect(calls[4]).toMatchObject({ method: 'post', url: '/v1/webhooks/endpoints/e1/test' })
+    expect(calls[5]).toMatchObject({ method: 'post', url: '/v1/webhooks/endpoints/e1/rotate-secret' })
+    expect(calls[6]).toMatchObject({
+      method: 'get',
+      url: '/v1/webhooks/deliveries',
+      params: { status: 'failed' },
+    })
   })
 })

@@ -5,43 +5,294 @@ import type {
   AuthResponse,
   ChatMessage,
   ChatMessageListResponse,
+  CreateEmailCampaignPayload,
+  CreateEmailTemplatePayload,
+  CreatePaymentPayload,
+  CreateReportJobPayload,
+  CreateReportSchedulePayload,
+  CreateSmsCampaignPayload,
+  CreateSmsTemplatePayload,
   CreateUserPayload,
+  CreateWebhookEndpointPayload,
   Department,
   DepartmentListResponse,
+  DisableMfaPayload,
+  EmailCampaign,
+  EmailCampaignListResponse,
+  EmailDeliveryListResponse,
+  EmailSuppression,
+  EmailSuppressionListResponse,
+  EmailTemplate,
+  EmailTemplateListResponse,
   Employee,
   EmployeeListResponse,
   ForgotPasswordPayload,
+  ForgotPasswordResponse,
   LoginPayload,
+  LoginResult,
+  MfaEnableResponse,
+  MfaSetupResponse,
+  MfaStatus,
+  NotificationItem,
+  NotificationListResponse,
+  NotificationPreference,
+  NotificationPreferenceInput,
+  OAuthAccount,
+  OAuthProviderInfo,
   Order,
   OrderListResponse,
+  OtpRequestResponse,
+  Payment,
+  PaymentListResponse,
+  PaymentRefund,
   Product,
   ProductListResponse,
   ProductV2,
   ProductV2ListResponse,
   QueryParams,
+  RefundPaymentPayload,
   RegisterPayload,
+  ReportJob,
+  ReportJobListResponse,
+  ReportSchedule,
+  ReportScheduleListResponse,
+  RequestOtpPayload,
   ResetPasswordPayload,
+  SmsCampaign,
+  SmsCampaignListResponse,
+  SmsMessageListResponse,
+  SmsOptOut,
+  SmsOptOutListResponse,
+  SmsTemplate,
+  SmsTemplateListResponse,
   Task,
   TaskListResponse,
+  UpdateEmailTemplatePayload,
   UpdateProfilePayload,
+  UpdateReportSchedulePayload,
+  UpdateSmsTemplatePayload,
   UpdateUserPayload,
+  UpdateWebhookEndpointPayload,
   User,
   UserListResponse,
+  VerifyMfaPayload,
+  VerifyOtpPayload,
+  VerifyOtpResult,
+  WebhookDelivery,
+  WebhookDeliveryDetail,
+  WebhookDeliveryListResponse,
+  WebhookEndpoint,
+  WebhookEndpointListResponse,
+  WebhookEndpointSecret,
+  WebhookEndpointWithSecret,
+  WebhookEventsResponse,
 } from '@/shared/types/api'
 
 export const authApi = {
-  login: (payload: LoginPayload) => http.post<AuthResponse>('/v1/auth/login', payload).then((r) => r.data),
+  login: (payload: LoginPayload) => http.post<LoginResult>('/v1/auth/login', payload).then((r) => r.data),
   register: (payload: RegisterPayload) => http.post<AuthResponse>('/v1/auth/register', payload).then((r) => r.data),
   refresh: (refreshToken: string) =>
     rawHttp.post<AuthResponse>('/v1/auth/refresh', { refreshToken }).then((r) => r.data),
   logout: () => http.post<{ message?: string } | void>('/v1/auth/logout').then((r) => r.data),
   me: () => http.get<AuthMeResponse>('/v1/auth/me').then((r) => r.data.data),
   forgotPassword: (payload: ForgotPasswordPayload) =>
-    http
-      .post<{ message?: string; code?: string; devCode?: string }>('/v1/auth/forgot-password', payload)
-      .then((r) => r.data),
+    http.post<ForgotPasswordResponse>('/v1/auth/forgot-password', payload).then((r) => r.data),
   resetPassword: (payload: ResetPasswordPayload) =>
-    http.post<{ message?: string }>('/v1/auth/reset-password', payload).then((r) => r.data),
+    http.post<{ success: true }>('/v1/auth/reset-password', payload).then((r) => r.data),
+}
+
+export const otpApi = {
+  request: (payload: RequestOtpPayload) =>
+    http.post<OtpRequestResponse>('/v1/auth/otp/request', payload).then((r) => r.data),
+  verify: (payload: VerifyOtpPayload) => http.post<VerifyOtpResult>('/v1/auth/otp/verify', payload).then((r) => r.data),
+}
+
+export const mfaApi = {
+  status: () => http.get<{ data: MfaStatus }>('/v1/auth/mfa/status').then((r) => r.data.data),
+  setup: () => http.post<{ data: MfaSetupResponse }>('/v1/auth/mfa/setup').then((r) => r.data.data),
+  enable: (code: string) =>
+    http.post<{ data: MfaEnableResponse }>('/v1/auth/mfa/enable', { code }).then((r) => r.data.data),
+  disable: (payload: DisableMfaPayload) =>
+    http.post<{ data: { success: true } }>('/v1/auth/mfa/disable', payload).then((r) => r.data.data),
+  verify: (payload: VerifyMfaPayload) => http.post<AuthResponse>('/v1/auth/mfa/verify', payload).then((r) => r.data),
+}
+
+export const oauthApi = {
+  providers: () => http.get<{ data: OAuthProviderInfo[] }>('/v1/auth/oauth/providers').then((r) => r.data.data),
+  accounts: () => http.get<{ data: OAuthAccount[] }>('/v1/auth/oauth/accounts').then((r) => r.data.data),
+  unlink: (provider: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/auth/oauth/accounts/${provider}`).then((r) => r.data.data),
+  exchange: (provider: string, code: string) =>
+    http.post<LoginResult>(`/v1/auth/oauth/${provider}/exchange`, { code }).then((r) => r.data),
+  link: (provider: string) =>
+    http.post<{ data: { url: string } }>(`/v1/auth/oauth/${provider}/link`).then((r) => r.data.data.url),
+  startUrl: (provider: string) => `${http.defaults.baseURL ?? ''}/v1/auth/oauth/${provider}/start`,
+}
+
+export const notificationsApi = {
+  list: (params?: QueryParams) =>
+    http.get<NotificationListResponse>('/v1/notifications', { params }).then((r) => r.data),
+  unreadCount: () =>
+    http.get<{ data: { count: number } }>('/v1/notifications/unread-count').then((r) => r.data.data.count),
+  preferences: () =>
+    http.get<{ data: NotificationPreference[] }>('/v1/notifications/preferences').then((r) => r.data.data),
+  updatePreferences: (preferences: NotificationPreferenceInput[]) =>
+    http
+      .patch<{ data: NotificationPreference[] }>('/v1/notifications/preferences', { preferences })
+      .then((r) => r.data.data),
+  markRead: (id: string) =>
+    http.patch<{ data: NotificationItem | null }>(`/v1/notifications/${id}/read`).then((r) => r.data.data),
+  markAllRead: () => http.post<{ data: { updated: number } }>('/v1/notifications/read-all').then((r) => r.data.data),
+  remove: (id: string) => http.delete<{ data: { success: true } }>(`/v1/notifications/${id}`).then((r) => r.data.data),
+}
+
+export const emailApi = {
+  listTemplates: (params?: QueryParams) =>
+    http.get<EmailTemplateListResponse>('/v1/email/templates', { params }).then((r) => r.data),
+  createTemplate: (payload: CreateEmailTemplatePayload) =>
+    http.post<{ data: EmailTemplate }>('/v1/email/templates', payload).then((r) => r.data.data),
+  updateTemplate: (id: string, payload: UpdateEmailTemplatePayload) =>
+    http.patch<{ data: EmailTemplate }>(`/v1/email/templates/${id}`, payload).then((r) => r.data.data),
+  removeTemplate: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/email/templates/${id}`).then((r) => r.data.data),
+  listCampaigns: (params?: QueryParams) =>
+    http.get<EmailCampaignListResponse>('/v1/email/campaigns', { params }).then((r) => r.data),
+  createCampaign: (payload: CreateEmailCampaignPayload) =>
+    http.post<{ data: EmailCampaign }>('/v1/email/campaigns', payload).then((r) => r.data.data),
+  removeCampaign: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/email/campaigns/${id}`).then((r) => r.data.data),
+  testCampaign: (id: string, email: string) =>
+    http.post<{ data: unknown }>(`/v1/email/campaigns/${id}/test`, { email }).then((r) => r.data.data),
+  sendCampaign: (id: string) =>
+    http.post<{ data: EmailCampaign }>(`/v1/email/campaigns/${id}/send`).then((r) => r.data.data),
+  cancelCampaign: (id: string) =>
+    http.post<{ data: EmailCampaign }>(`/v1/email/campaigns/${id}/cancel`).then((r) => r.data.data),
+  deliveries: (id: string, params?: QueryParams) =>
+    http.get<EmailDeliveryListResponse>(`/v1/email/campaigns/${id}/deliveries`, { params }).then((r) => r.data),
+  listSuppressions: (params?: QueryParams) =>
+    http.get<EmailSuppressionListResponse>('/v1/email/suppressions', { params }).then((r) => r.data),
+  addSuppression: (payload: { email: string; reason?: string; source?: string }) =>
+    http.post<{ data: EmailSuppression }>('/v1/email/suppressions', payload).then((r) => r.data.data),
+  removeSuppression: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/email/suppressions/${id}`).then((r) => r.data.data),
+}
+
+export const smsApi = {
+  listTemplates: (params?: QueryParams) =>
+    http.get<SmsTemplateListResponse>('/v1/sms/templates', { params }).then((r) => r.data),
+  createTemplate: (payload: CreateSmsTemplatePayload) =>
+    http.post<{ data: SmsTemplate }>('/v1/sms/templates', payload).then((r) => r.data.data),
+  updateTemplate: (id: string, payload: UpdateSmsTemplatePayload) =>
+    http.patch<{ data: SmsTemplate }>(`/v1/sms/templates/${id}`, payload).then((r) => r.data.data),
+  removeTemplate: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/sms/templates/${id}`).then((r) => r.data.data),
+  listCampaigns: (params?: QueryParams) =>
+    http.get<SmsCampaignListResponse>('/v1/sms/campaigns', { params }).then((r) => r.data),
+  createCampaign: (payload: CreateSmsCampaignPayload) =>
+    http.post<{ data: SmsCampaign }>('/v1/sms/campaigns', payload).then((r) => r.data.data),
+  removeCampaign: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/sms/campaigns/${id}`).then((r) => r.data.data),
+  testCampaign: (id: string, phone: string) =>
+    http.post<{ data: unknown }>(`/v1/sms/campaigns/${id}/test`, { phone }).then((r) => r.data.data),
+  sendCampaign: (id: string) =>
+    http.post<{ data: SmsCampaign }>(`/v1/sms/campaigns/${id}/send`).then((r) => r.data.data),
+  cancelCampaign: (id: string) =>
+    http.post<{ data: SmsCampaign }>(`/v1/sms/campaigns/${id}/cancel`).then((r) => r.data.data),
+  campaignMessages: (id: string, params?: QueryParams) =>
+    http.get<SmsMessageListResponse>(`/v1/sms/campaigns/${id}/messages`, { params }).then((r) => r.data),
+  listMessages: (params?: QueryParams) =>
+    http.get<SmsMessageListResponse>('/v1/sms/messages', { params }).then((r) => r.data),
+  listOptOuts: (params?: QueryParams) =>
+    http.get<SmsOptOutListResponse>('/v1/sms/opt-outs', { params }).then((r) => r.data),
+  addOptOut: (payload: { phone: string; source?: string }) =>
+    http.post<{ data: SmsOptOut }>('/v1/sms/opt-outs', payload).then((r) => r.data.data),
+  removeOptOut: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/sms/opt-outs/${id}`).then((r) => r.data.data),
+}
+
+export const paymentsApi = {
+  list: (params?: QueryParams) => http.get<PaymentListResponse>('/v1/payments', { params }).then((r) => r.data),
+  get: (id: string) => http.get<{ data: Payment }>(`/v1/payments/${id}`).then((r) => r.data.data),
+  create: (payload: CreatePaymentPayload, idempotencyKey?: string) =>
+    http
+      .post<{ data: Payment }>('/v1/payments', payload, {
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      })
+      .then((r) => r.data.data),
+  refund: (id: string, payload: RefundPaymentPayload, idempotencyKey?: string) =>
+    http
+      .post<{ data: PaymentRefund }>(`/v1/payments/${id}/refund`, payload, {
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      })
+      .then((r) => r.data.data),
+  confirmMock: (id: string) => http.post<{ data: Payment }>(`/v1/payments/${id}/mock/confirm`).then((r) => r.data.data),
+}
+
+export function parseContentDispositionFileName(disposition: string | undefined): string | null {
+  if (!disposition) return null
+  const encoded = disposition.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;]+)/i)
+  if (encoded?.[1]) {
+    const raw = encoded[1].trim().replace(/^"|"$/g, '')
+    try {
+      return decodeURIComponent(raw)
+    } catch {
+      return raw
+    }
+  }
+  const quoted = disposition.match(/filename\s*=\s*"((?:[^"\\]|\\.)*)"/i)
+  if (quoted?.[1]) return quoted[1].replace(/\\(.)/g, '$1')
+  const bare = disposition.match(/filename\s*=\s*([^;]+)/i)
+  const value = bare?.[1]?.trim()
+  return value ? value.replace(/^"|"$/g, '') : null
+}
+
+export const reportsApi = {
+  listJobs: (params?: QueryParams) =>
+    http.get<ReportJobListResponse>('/v1/reports/jobs', { params }).then((r) => r.data),
+  createJob: (payload: CreateReportJobPayload) =>
+    http.post<{ data: ReportJob }>('/v1/reports/jobs', payload).then((r) => r.data.data),
+  getJob: (id: string) => http.get<{ data: ReportJob }>(`/v1/reports/jobs/${id}`).then((r) => r.data.data),
+  removeJob: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/reports/jobs/${id}`).then((r) => r.data.data),
+  downloadJob: async (id: string): Promise<{ blob: Blob; fileName: string | null }> => {
+    const response = await http.get<Blob>(`/v1/reports/jobs/${id}/download`, { responseType: 'blob' })
+    const disposition = response.headers?.['content-disposition'] as string | undefined
+    return { blob: response.data, fileName: parseContentDispositionFileName(disposition) }
+  },
+  listSchedules: (params?: QueryParams) =>
+    http.get<ReportScheduleListResponse>('/v1/reports/schedules', { params }).then((r) => r.data),
+  createSchedule: (payload: CreateReportSchedulePayload) =>
+    http.post<{ data: ReportSchedule }>('/v1/reports/schedules', payload).then((r) => r.data.data),
+  updateSchedule: (id: string, payload: UpdateReportSchedulePayload) =>
+    http.patch<{ data: ReportSchedule }>(`/v1/reports/schedules/${id}`, payload).then((r) => r.data.data),
+  removeSchedule: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/reports/schedules/${id}`).then((r) => r.data.data),
+}
+
+export const webhooksApi = {
+  listEndpoints: (params?: QueryParams) =>
+    http.get<WebhookEndpointListResponse>('/v1/webhooks/endpoints', { params }).then((r) => r.data),
+  createEndpoint: (payload: CreateWebhookEndpointPayload) =>
+    http.post<{ data: WebhookEndpointWithSecret }>('/v1/webhooks/endpoints', payload).then((r) => r.data.data),
+  getEndpoint: (id: string) =>
+    http.get<{ data: WebhookEndpoint }>(`/v1/webhooks/endpoints/${id}`).then((r) => r.data.data),
+  updateEndpoint: (id: string, payload: UpdateWebhookEndpointPayload) =>
+    http.patch<{ data: WebhookEndpoint }>(`/v1/webhooks/endpoints/${id}`, payload).then((r) => r.data.data),
+  removeEndpoint: (id: string) =>
+    http.delete<{ data: { success: true } }>(`/v1/webhooks/endpoints/${id}`).then((r) => r.data.data),
+  testEndpoint: (id: string) =>
+    http
+      .post<{ data: { deliveryId: string; eventId: string; status: string } }>(`/v1/webhooks/endpoints/${id}/test`)
+      .then((r) => r.data.data),
+  rotateSecret: (id: string) =>
+    http.post<{ data: WebhookEndpointSecret }>(`/v1/webhooks/endpoints/${id}/rotate-secret`).then((r) => r.data.data),
+  listDeliveries: (params?: QueryParams) =>
+    http.get<WebhookDeliveryListResponse>('/v1/webhooks/deliveries', { params }).then((r) => r.data),
+  getDelivery: (id: string) =>
+    http.get<{ data: WebhookDeliveryDetail }>(`/v1/webhooks/deliveries/${id}`).then((r) => r.data.data),
+  retryDelivery: (id: string) =>
+    http.post<{ data: WebhookDelivery }>(`/v1/webhooks/deliveries/${id}/retry`).then((r) => r.data.data),
+  events: () => http.get<{ data: WebhookEventsResponse }>('/v1/webhooks/events').then((r) => r.data.data),
 }
 
 export const usersApi = {
