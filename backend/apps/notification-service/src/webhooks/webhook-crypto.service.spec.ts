@@ -40,6 +40,14 @@ describe('WebhookCryptoService', () => {
     expect(() => service.decrypt(parts.join('.'))).toThrow();
   });
 
+  it('rejects a truncated GCM authentication tag', () => {
+    const service = createService();
+    const encrypted = service.encrypt('whsec_test');
+    const parts = encrypted.split('.');
+    parts[2] = Buffer.from('short').toString('base64');
+    expect(() => service.decrypt(parts.join('.'))).toThrow();
+  });
+
   it('signs timestamp + raw body and verifies in constant time', () => {
     const service = createService();
     const rawBody = '{"id":"evt-1","type":"order.paid.v1"}';
