@@ -1,4 +1,8 @@
-import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import {
+  Module,
+  type MiddlewareConsumer,
+  type NestModule,
+} from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -17,7 +21,10 @@ import { RedisModule } from '@app/common/redis/redis.module.js';
 import { StorageModule } from '@app/common/storage/storage.module.js';
 import { SeedModule } from './database/seeds/seed.module.js';
 import { AppController } from './app.controller.js';
-import { HealthController, RedisHealthController } from './health/health.controller.js';
+import {
+  HealthController,
+  RedisHealthController,
+} from './health/health.controller.js';
 import { OrderItem } from './orders/order-item.entity.js';
 import { Order } from './orders/order.entity.js';
 import { OrdersModule } from './orders/orders.module.js';
@@ -49,6 +56,8 @@ import { ObserveModule } from './observe.js';
         createTypeOrmOptions(configService, 'auth'),
     }),
     TypeOrmModule.forFeature([User, Product, Order, OrderItem]),
+    // Feature entities (MFA, OAuth accounts, payments) are registered in their modules.
+
     RedisModule,
     StorageModule,
     ThrottlerModule.forRootAsync({
