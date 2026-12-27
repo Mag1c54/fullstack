@@ -5,10 +5,15 @@ import { Employee } from './employee.entity.js';
 import { EmployeeGrpcController } from './employee.grpc.controller.js';
 import { EmployeesController } from './employees.controller.js';
 import { EmployeesService } from './employees.service.js';
+import { EmployeeInternalReportsController } from './internal-reports.controller.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Employee]), DepartmentsModule],
-  controllers: [EmployeesController, EmployeeGrpcController],
+  controllers: [
+    EmployeesController,
+    EmployeeGrpcController,
+    EmployeeInternalReportsController,
+  ],
   providers: [EmployeesService],
   exports: [EmployeesService, TypeOrmModule],
 })
