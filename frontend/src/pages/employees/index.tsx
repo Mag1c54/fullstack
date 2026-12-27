@@ -7,7 +7,7 @@ import { usePermissions } from '@/entities/session/model'
 import { EmployeeFormModal, type EmployeeFormValues } from '@/features/employee-form'
 import { useApiMutation, useDebouncedValue, useDetailDrawer, useEditorModal, useTableState } from '@/shared/hooks'
 import { EMPLOYEE_STATUS_OPTIONS } from '@/shared/lib/dictionaries'
-import { DataTable, FilterBar, JsonDrawer, PageHeader, SortControls } from '@/shared/ui'
+import { AccessDenied, DataTable, FilterBar, JsonDrawer, PageHeader, SortControls } from '@/shared/ui'
 import type { EmployeeStatus } from '@/shared/types'
 import type { Employee } from '@/shared/types/api'
 import { employeeColumns } from './columns'
@@ -34,6 +34,7 @@ export function EmployeesPage() {
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'options'],
     queryFn: () => departmentsApi.list({ page: 1, limit: 100 }),
+    enabled: canWrite,
   })
 
   const params = {
@@ -49,6 +50,7 @@ export function EmployeesPage() {
   const listQuery = useQuery({
     queryKey: ['employees', params],
     queryFn: () => employeesApi.list(params),
+    enabled: canWrite,
   })
 
   const saveMutation = useApiMutation({
@@ -88,6 +90,18 @@ export function EmployeesPage() {
         },
       )
     }
+
+  if (!canWrite) {
+    return (
+      <>
+        <PageHeader title="Employees" subtitle="Employee directory and salary management." />
+        <AccessDenied
+          message="Admin or manager role required"
+          description="Employee endpoints are available to administrators and managers only."
+        />
+      </>
+    )
+  }
 
   const departmentOptions = (departmentsQuery.data?.items ?? []).map((d) => ({
     value: d.id,

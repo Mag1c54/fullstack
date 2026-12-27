@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { clearSession, setSession } from '@/entities/session/model'
 import type { User } from '@/shared/types'
-import { ProtectedRoute, PublicOnlyRoute } from './guards'
+import { ProtectedRoute, PublicOnlyRoute, RoleRoute } from './guards'
 
 const user: User = {
   id: 1,
@@ -15,8 +15,8 @@ const user: User = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 }
 
-function login() {
-  setSession({ user, accessToken: 'access', refreshToken: 'refresh' })
+function login(role: User['role'] = 'user') {
+  setSession({ user: { ...user, role }, accessToken: 'access', refreshToken: 'refresh' })
 }
 
 describe('route guards', () => {
@@ -88,5 +88,40 @@ describe('route guards', () => {
     )
 
     expect(screen.getByText('Login screen')).toBeInTheDocument()
+  })
+
+  it('redirects users without the required role away from role-guarded routes', () => {
+    login('manager')
+
+    render(
+      <MemoryRouter initialEntries={['/users']}>
+        <Routes>
+          <Route element={<RoleRoute roles={['admin']} />}>
+            <Route path="/users" element={<div>Users admin page</div>} />
+          </Route>
+          <Route path="/dashboard" element={<div>Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Dashboard')).toBeInTheDocument()
+    expect(screen.queryByText('Users admin page')).not.toBeInTheDocument()
+  })
+
+  it('renders role-guarded routes for allowed roles', () => {
+    login('manager')
+
+    render(
+      <MemoryRouter initialEntries={['/reports']}>
+        <Routes>
+          <Route element={<RoleRoute roles={['admin', 'manager']} />}>
+            <Route path="/reports" element={<div>Reports manager page</div>} />
+          </Route>
+          <Route path="/dashboard" element={<div>Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Reports manager page')).toBeInTheDocument()
   })
 })

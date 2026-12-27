@@ -2,7 +2,7 @@ import { Form } from 'antd'
 import type { FormInstance } from 'antd'
 import { useState } from 'react'
 
-type EntityWithId = { id: number }
+type EntityWithId = { id: number | string }
 type FormValues<TForm extends object> = Parameters<FormInstance<TForm>['setFieldsValue']>[0]
 
 export function useEditorModal<TForm extends object, TEntity extends EntityWithId = EntityWithId>() {

@@ -100,7 +100,7 @@ export function UsersPage() {
     return (
       <>
         <PageHeader title="Users" subtitle="Admin-only endpoints." />
-        <AccessDenied description="GET/POST/PATCH/DELETE /api/v1/users are restricted to admins. Use admin@example.com / Admin123! to test them." />
+        <AccessDenied description="GET/POST/PATCH/DELETE /api/v1/users are restricted to administrators." />
       </>
     )
   }

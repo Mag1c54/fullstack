@@ -34,19 +34,29 @@ export async function refreshAccessToken(): Promise<string | null> {
       if (!refreshToken) return null
       try {
         const { data } = await rawHttp.post<AuthResponse>('/v1/auth/refresh', { refreshToken })
-        bridge?.setSession({
+        const current = getSessionBridge()
+        // The session was switched or cleared while the refresh was in flight.
+        // Never overwrite a newer session with stale tokens.
+        if (!current || current.getRefreshToken() !== refreshToken) {
+          return null
+        }
+        current.setSession({
           user: data.user,
           accessToken: data.accessToken,
           refreshToken: data.refreshToken,
         })
         return data.accessToken
       } catch {
-        bridge?.clearSession()
+        const current = getSessionBridge()
+        // Only clear the session that actually initiated this refresh.
+        if (current?.getRefreshToken() === refreshToken) {
+          current.clearSession()
+        }
         return null
-      } finally {
-        refreshPromise = null
       }
-    })()
+    })().finally(() => {
+      refreshPromise = null
+    })
   }
   return refreshPromise
 }

@@ -1,22 +1,24 @@
-﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-import { App as AntApp, ConfigProvider, theme } from 'antd';
-import type { PropsWithChildren } from 'react';
-import { useState } from 'react';
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
+import { App as AntApp, ConfigProvider, theme } from 'antd'
+import type { PropsWithChildren } from 'react'
+import { useState } from 'react'
+import { registerQueryClient } from '@/shared/api/query-cache'
 
 export function AppProviders({ children }: PropsWithChildren) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            retry: 1,
-            refetchOnWindowFocus: false,
-            staleTime: 15_000,
-          },
+  const [queryClient] = useState(() => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: 1,
+          refetchOnWindowFocus: false,
+          staleTime: 15_000,
         },
-      }),
-  );
+      },
+    })
+    registerQueryClient(client)
+    return client
+  })
 
   return (
     <ConfigProvider
@@ -40,5 +42,5 @@ export function AppProviders({ children }: PropsWithChildren) {
         </QueryClientProvider>
       </AntApp>
     </ConfigProvider>
-  );
+  )
 }

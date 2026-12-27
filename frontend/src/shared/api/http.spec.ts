@@ -218,4 +218,75 @@ describe('http client', () => {
     })
     expect(refreshSpy).not.toHaveBeenCalled()
   })
+
+  it('does not overwrite a newer session when a stale refresh succeeds late', async () => {
+    setSession({ user, accessToken: 'old-access', refreshToken: 'old-refresh' })
+
+    let resolveRefresh!: (value: AxiosResponse) => void
+    const refreshDeferred = new Promise<AxiosResponse>((resolve) => {
+      resolveRefresh = resolve
+    })
+    let refreshStarted!: () => void
+    const refreshStartedPromise = new Promise<void>((resolve) => {
+      refreshStarted = resolve
+    })
+    rawHttp.defaults.adapter = () => {
+      refreshStarted()
+      return refreshDeferred
+    }
+    http.defaults.adapter = async (config) => {
+      throw fail(config, 401)
+    }
+
+    const pending = http.get('/v1/users').catch((error: unknown) => error)
+    await refreshStartedPromise
+
+    const newUser = { ...user, id: 2, email: 'other@example.com' }
+    setSession({ user: newUser, accessToken: 'new-access', refreshToken: 'new-refresh' })
+
+    resolveRefresh(ok({} as InternalAxiosRequestConfig, refreshedAuth))
+
+    await expect(pending).resolves.toMatchObject({ response: { status: 401 } })
+    expect(useSessionStore.getState()).toMatchObject({
+      user: newUser,
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+    })
+  })
+
+  it('does not clear a newer session when a stale refresh fails late', async () => {
+    setSession({ user, accessToken: 'old-access', refreshToken: 'old-refresh' })
+
+    let rejectRefresh!: (reason?: unknown) => void
+    const refreshDeferred = new Promise<AxiosResponse>((_resolve, reject) => {
+      rejectRefresh = reject
+    })
+    let refreshStarted!: () => void
+    const refreshStartedPromise = new Promise<void>((resolve) => {
+      refreshStarted = resolve
+    })
+    rawHttp.defaults.adapter = () => {
+      refreshStarted()
+      return refreshDeferred
+    }
+    http.defaults.adapter = async (config) => {
+      throw fail(config, 401)
+    }
+
+    const pending = http.get('/v1/users').catch((error: unknown) => error)
+    await refreshStartedPromise
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    const newUser = { ...user, id: 2, email: 'other@example.com' }
+    setSession({ user: newUser, accessToken: 'new-access', refreshToken: 'new-refresh' })
+
+    rejectRefresh(fail({} as InternalAxiosRequestConfig, 401))
+
+    await expect(pending).resolves.toMatchObject({ response: { status: 401 } })
+    expect(useSessionStore.getState()).toMatchObject({
+      user: newUser,
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+    })
+  })
 })
