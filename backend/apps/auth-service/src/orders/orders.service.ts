@@ -10,8 +10,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { randomBytes } from 'node:crypto';
 import type { AuthenticatedUser } from '@app/common/common/interfaces/authenticated-user.interface.js';
-import { buildPaginationMeta, calculateSkip } from '@app/common/common/utils/pagination.js';
+import {
+  buildPaginationMeta,
+  calculateSkip,
+} from '@app/common/common/utils/pagination.js';
 import type { PaginationMeta } from '@app/common/common/utils/pagination.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { Product } from '../products/product.entity.js';
 import { User } from '../users/user.entity.js';
 import { UserRole } from '../users/user-role.enum.js';
@@ -30,6 +34,7 @@ export class OrdersService {
     @InjectRepository(Order)
     private readonly ordersRepository: Repository<Order>,
     private readonly dataSource: DataSource,
+    private readonly paymentsService: PaymentsService,
   ) {}
 
   /**
@@ -41,7 +46,9 @@ export class OrdersService {
     const orderId = await this.dataSource.transaction(async (manager) => {
       const user = await manager.findOne(User, { where: { id: userId } });
       if (!user || !user.isActive) {
-        throw new BadRequestException('The order user was not found or is inactive');
+        throw new BadRequestException(
+          'The order user was not found or is inactive',
+        );
       }
 
       const seenProductIds = new Set<number>();
@@ -56,9 +63,13 @@ export class OrdersService {
         }
         seenProductIds.add(line.productId);
 
-        const product = await manager.findOne(Product, { where: { id: line.productId } });
+        const product = await manager.findOne(Product, {
+          where: { id: line.productId },
+        });
         if (!product || !product.isActive) {
-          throw new BadRequestException(`Product ${line.productId} is not available`);
+          throw new BadRequestException(
+            `Product ${line.productId} is not available`,
+          );
         }
 
         if (product.stock < line.quantity) {
@@ -137,7 +148,8 @@ export class OrdersService {
       .leftJoinAndSelect('order.items', 'item')
       .leftJoinAndSelect('item.product', 'product');
 
-    const effectiveUserId = actor.role === UserRole.USER ? actor.id : query.userId;
+    const effectiveUserId =
+      actor.role === UserRole.USER ? actor.id : query.userId;
     if (effectiveUserId !== undefined) {
       builder.andWhere('user.id = :userId', { userId: effectiveUserId });
     }
@@ -147,7 +159,9 @@ export class OrdersService {
     }
 
     if (query.dateFrom) {
-      builder.andWhere('order.createdAt >= :dateFrom', { dateFrom: query.dateFrom });
+      builder.andWhere('order.createdAt >= :dateFrom', {
+        dateFrom: query.dateFrom,
+      });
     }
 
     if (query.dateTo) {
@@ -162,7 +176,10 @@ export class OrdersService {
     }
 
     builder
-      .orderBy(`order.${query.sortBy}`, query.order.toUpperCase() as 'ASC' | 'DESC')
+      .orderBy(
+        `order.${query.sortBy}`,
+        query.order.toUpperCase() as 'ASC' | 'DESC',
+      )
       .skip(calculateSkip(query.page, query.limit))
       .take(query.limit);
 
@@ -192,7 +209,9 @@ export class OrdersService {
     actor: AuthenticatedUser,
   ): Promise<Order> {
     if (actor.role === UserRole.USER) {
-      throw new ForbiddenException('Only admins and managers can change order status');
+      throw new ForbiddenException(
+        'Only admins and managers can change order status',
+      );
     }
 
     await this.dataSource.transaction(async (manager) => {
@@ -208,6 +227,9 @@ export class OrdersService {
       await this.applyStatusChange(manager, order, dto.status);
     });
 
+    if (dto.status === OrderStatus.CANCELLED) {
+      await this.paymentsService.handleOrderCancelled(id);
+    }
     return this.findOrderByIdOrFail(id);
   }
 
@@ -235,7 +257,9 @@ export class OrdersService {
         return;
       }
 
-      if (!ORDER_STATUS_TRANSITIONS[order.status].includes(OrderStatus.CANCELLED)) {
+      if (
+        !ORDER_STATUS_TRANSITIONS[order.status].includes(OrderStatus.CANCELLED)
+      ) {
         throw new ConflictException(
           `An order in status ${order.status} cannot be cancelled`,
         );
@@ -244,6 +268,7 @@ export class OrdersService {
       await this.applyStatusChange(manager, order, OrderStatus.CANCELLED);
     });
 
+    await this.paymentsService.handleOrderCancelled(id);
     return this.findOrderByIdOrFail(id);
   }
 
