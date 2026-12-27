@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { Spin } from 'antd'
 import { AppLayout } from '@/widgets/app-layout'
-import { ProtectedRoute, PublicOnlyRoute } from './guards'
+import { ProtectedRoute, PublicOnlyRoute, RoleRoute } from './guards'
 
 const LoginPage = lazy(() => import('@/pages/login').then((m) => ({ default: m.LoginPage })))
 const RegisterPage = lazy(() => import('@/pages/register').then((m) => ({ default: m.RegisterPage })))
@@ -18,6 +18,15 @@ const ChatPage = lazy(() => import('@/pages/chat').then((m) => ({ default: m.Cha
 const AuditPage = lazy(() => import('@/pages/audit').then((m) => ({ default: m.AuditPage })))
 const ProfilePage = lazy(() => import('@/pages/profile').then((m) => ({ default: m.ProfilePage })))
 const HealthPage = lazy(() => import('@/pages/health').then((m) => ({ default: m.HealthPage })))
+const NotificationsPage = lazy(() => import('@/pages/notifications').then((m) => ({ default: m.NotificationsPage })))
+const EmailCampaignsPage = lazy(() =>
+  import('@/pages/email-campaigns').then((m) => ({ default: m.EmailCampaignsPage })),
+)
+const SmsCampaignsPage = lazy(() => import('@/pages/sms-campaigns').then((m) => ({ default: m.SmsCampaignsPage })))
+const PaymentsPage = lazy(() => import('@/pages/payments').then((m) => ({ default: m.PaymentsPage })))
+const ReportsPage = lazy(() => import('@/pages/reports').then((m) => ({ default: m.ReportsPage })))
+const WebhooksPage = lazy(() => import('@/pages/webhooks').then((m) => ({ default: m.WebhooksPage })))
+const OAuthCallbackPage = lazy(() => import('@/pages/oauth-callback').then((m) => ({ default: m.OAuthCallbackPage })))
 
 function withSuspense(element: ReactNode) {
   return (
@@ -41,6 +50,7 @@ const router = createBrowserRouter([
       { path: '/register', element: withSuspense(<RegisterPage />) },
     ],
   },
+  { path: '/oauth/callback', element: withSuspense(<OAuthCallbackPage />) },
   {
     element: <ProtectedRoute />,
     children: [
@@ -51,14 +61,30 @@ const router = createBrowserRouter([
           { path: '/dashboard', element: withSuspense(<DashboardPage />) },
           { path: '/products', element: withSuspense(<ProductsPage />) },
           { path: '/orders', element: withSuspense(<OrdersPage />) },
-          { path: '/users', element: withSuspense(<UsersPage />) },
           { path: '/departments', element: withSuspense(<DepartmentsPage />) },
-          { path: '/employees', element: withSuspense(<EmployeesPage />) },
           { path: '/tasks', element: withSuspense(<TasksPage />) },
           { path: '/chat', element: withSuspense(<ChatPage />) },
-          { path: '/audit', element: withSuspense(<AuditPage />) },
+          { path: '/notifications', element: withSuspense(<NotificationsPage />) },
+          { path: '/payments', element: withSuspense(<PaymentsPage />) },
           { path: '/profile', element: withSuspense(<ProfilePage />) },
           { path: '/health', element: withSuspense(<HealthPage />) },
+          {
+            element: <RoleRoute roles={['admin']} />,
+            children: [
+              { path: '/users', element: withSuspense(<UsersPage />) },
+              { path: '/webhooks', element: withSuspense(<WebhooksPage />) },
+              { path: '/audit', element: withSuspense(<AuditPage />) },
+            ],
+          },
+          {
+            element: <RoleRoute roles={['admin', 'manager']} />,
+            children: [
+              { path: '/employees', element: withSuspense(<EmployeesPage />) },
+              { path: '/email-campaigns', element: withSuspense(<EmailCampaignsPage />) },
+              { path: '/sms-campaigns', element: withSuspense(<SmsCampaignsPage />) },
+              { path: '/reports', element: withSuspense(<ReportsPage />) },
+            ],
+          },
         ],
       },
     ],

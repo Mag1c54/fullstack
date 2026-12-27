@@ -1,10 +1,16 @@
 ﻿import {
+  ApiOutlined,
   ApartmentOutlined,
   AuditOutlined,
+  BellOutlined,
+  CreditCardOutlined,
   DashboardOutlined,
+  FileTextOutlined,
   HeartOutlined,
   LogoutOutlined,
+  MailOutlined,
   MessageOutlined,
+  MobileOutlined,
   ProfileOutlined,
   ReloadOutlined,
   ShopOutlined,
@@ -14,27 +20,63 @@
   UserOutlined,
 } from '@ant-design/icons'
 import { Avatar, Dropdown, Layout, Menu, Space, Typography, theme } from 'antd'
-import type { PropsWithChildren } from 'react'
+import type { PropsWithChildren, ReactNode } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
-import { useSessionStore, clearSession, getRefreshToken, setSession } from '@/entities/session/model'
+import { useSessionStore, clearSession, getRefreshToken } from '@/entities/session/model'
+import { NotificationBell } from '@/features/notification-bell'
 import { authApi } from '@/shared/api/endpoints'
+import { refreshAccessToken } from '@/shared/api/http'
 import { STATUS_COLORS } from '@/shared/lib/dictionaries'
 import { getErrorMessage } from '@/shared/lib/utils'
 import { StatusTag } from '@/shared/ui'
+import type { UserRole } from '@/shared/types'
 import { App as AntApp } from 'antd'
 
 const { Header, Sider, Content } = Layout
 
-const navItems = [
+type NavItem = {
+  key: string
+  icon: ReactNode
+  label: ReactNode
+  roles?: readonly UserRole[]
+}
+
+const navItems: NavItem[] = [
   { key: '/dashboard', icon: <DashboardOutlined />, label: <Link to="/dashboard">Dashboard</Link> },
   { key: '/products', icon: <ShopOutlined />, label: <Link to="/products">Products</Link> },
   { key: '/orders', icon: <ShoppingCartOutlined />, label: <Link to="/orders">Orders</Link> },
-  { key: '/users', icon: <UserOutlined />, label: <Link to="/users">Users</Link> },
+  { key: '/users', icon: <UserOutlined />, label: <Link to="/users">Users</Link>, roles: ['admin'] },
   { key: '/departments', icon: <ApartmentOutlined />, label: <Link to="/departments">Departments</Link> },
-  { key: '/employees', icon: <TeamOutlined />, label: <Link to="/employees">Employees</Link> },
+  {
+    key: '/employees',
+    icon: <TeamOutlined />,
+    label: <Link to="/employees">Employees</Link>,
+    roles: ['admin', 'manager'],
+  },
   { key: '/tasks', icon: <UnorderedListOutlined />, label: <Link to="/tasks">Tasks</Link> },
   { key: '/chat', icon: <MessageOutlined />, label: <Link to="/chat">Chat</Link> },
-  { key: '/audit', icon: <AuditOutlined />, label: <Link to="/audit">Audit Logs</Link> },
+  { key: '/notifications', icon: <BellOutlined />, label: <Link to="/notifications">Notifications</Link> },
+  {
+    key: '/email-campaigns',
+    icon: <MailOutlined />,
+    label: <Link to="/email-campaigns">Email</Link>,
+    roles: ['admin', 'manager'],
+  },
+  {
+    key: '/sms-campaigns',
+    icon: <MobileOutlined />,
+    label: <Link to="/sms-campaigns">SMS</Link>,
+    roles: ['admin', 'manager'],
+  },
+  { key: '/payments', icon: <CreditCardOutlined />, label: <Link to="/payments">Payments</Link> },
+  {
+    key: '/reports',
+    icon: <FileTextOutlined />,
+    label: <Link to="/reports">Reports</Link>,
+    roles: ['admin', 'manager'],
+  },
+  { key: '/webhooks', icon: <ApiOutlined />, label: <Link to="/webhooks">Webhooks</Link>, roles: ['admin'] },
+  { key: '/audit', icon: <AuditOutlined />, label: <Link to="/audit">Audit Logs</Link>, roles: ['admin'] },
   { key: '/health', icon: <HeartOutlined />, label: <Link to="/health">System / Health</Link> },
   { key: '/profile', icon: <ProfileOutlined />, label: <Link to="/profile">Profile</Link> },
 ]
@@ -46,8 +88,13 @@ export function AppLayout({ children }: PropsWithChildren) {
   const user = useSessionStore((s) => s.user)
   const { token } = theme.useToken()
 
+  const visibleNavItems = navItems.filter(
+    (item) => !item.roles || (user?.role !== undefined && item.roles.includes(user.role)),
+  )
+
   const selected =
-    navItems.find((i) => location.pathname === i.key || location.pathname.startsWith(i.key + '/'))?.key ?? '/dashboard'
+    visibleNavItems.find((i) => location.pathname === i.key || location.pathname.startsWith(i.key + '/'))?.key ??
+    '/dashboard'
 
   const onRefreshToken = async () => {
     const refreshToken = getRefreshToken()
@@ -55,12 +102,12 @@ export function AppLayout({ children }: PropsWithChildren) {
       message.warning('No refresh token in session')
       return
     }
-    try {
-      const data = await authApi.refresh(refreshToken)
-      setSession({ user: data.user, accessToken: data.accessToken, refreshToken: data.refreshToken })
+    const accessToken = await refreshAccessToken()
+    if (accessToken) {
       message.success('Tokens refreshed')
-    } catch (e) {
-      message.error(getErrorMessage(e))
+    } else {
+      message.error('Session expired. Please sign in again.')
+      navigate('/login', { replace: true })
     }
   }
 
@@ -94,7 +141,12 @@ export function AppLayout({ children }: PropsWithChildren) {
         >
           <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Fullstack Admin</span>
         </div>
-        <Menu theme="dark" mode="inline" selectedKeys={[selected]} items={navItems} />
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[selected]}
+          items={visibleNavItems.map(({ key, icon, label }) => ({ key, icon, label }))}
+        />
       </Sider>
       <Layout>
         <Header
@@ -112,6 +164,7 @@ export function AppLayout({ children }: PropsWithChildren) {
             API Test Console
           </Typography.Text>
           <Space size={12}>
+            <NotificationBell />
             {user?.role && <StatusTag value={user.role} colors={STATUS_COLORS.role} />}
             <Dropdown
               menu={{
