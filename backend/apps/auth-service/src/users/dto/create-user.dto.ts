@@ -9,7 +9,10 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { normalizeEmail, trimString } from '@app/common/common/utils/transformers.js';
+import {
+  normalizeEmail,
+  trimString,
+} from '@app/common/common/utils/transformers.js';
 import { UserRole } from '../user-role.enum.js';
 
 export class CreateUserDto {
@@ -31,7 +34,8 @@ export class CreateUserDto {
   @MinLength(8)
   @MaxLength(72)
   @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/, {
-    message: 'password must contain at least one uppercase letter, one lowercase letter and one digit',
+    message:
+      'password must contain at least one uppercase letter, one lowercase letter and one digit',
   })
   password: string;
 
@@ -39,4 +43,11 @@ export class CreateUserDto {
   @IsEnum(UserRole)
   @IsOptional()
   role: UserRole = UserRole.USER;
+
+  @ApiPropertyOptional({ example: '+79990000000' })
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(20)
+  @IsOptional()
+  phone?: string;
 }

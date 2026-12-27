@@ -26,6 +26,8 @@ import {
   REFRESH_TOKEN_PREFIX,
 } from '@app/common/redis/redis.constants.js';
 import { RedisService } from '@app/common/redis/redis.service.js';
+import { MfaService } from '../otp/mfa.service.js';
+import { NotificationClient } from '../otp/notification.client.js';
 import type { User } from '../users/user.entity.js';
 import { UserRole } from '../users/user-role.enum.js';
 import { UsersService } from '../users/users.service.js';
@@ -40,6 +42,11 @@ interface RefreshTokenRecord {
   issuedAt: string;
 }
 
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  challengeToken: string;
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger('Auth');
@@ -51,6 +58,8 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly auditService: AuditService,
     private readonly redisService: RedisService,
+    private readonly mfaService: MfaService,
+    private readonly notificationClient: NotificationClient,
   ) {}
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
@@ -59,6 +68,7 @@ export class AuthService {
       email: dto.email,
       password: dto.password,
       role: UserRole.USER,
+      phone: dto.phone ?? null,
     });
 
     this.logger.log(
@@ -67,7 +77,10 @@ export class AuthService {
     return this.issueTokens(user);
   }
 
-  async login(dto: LoginDto, ip: string): Promise<AuthResponseDto> {
+  async login(
+    dto: LoginDto,
+    ip: string,
+  ): Promise<AuthResponseDto | MfaChallengeResponse> {
     await this.assertRateLimit({
       prefix: RATE_LIMIT_LOGIN_PREFIX,
       scope: 'login',
@@ -108,9 +121,21 @@ export class AuthService {
       throw new UnauthorizedException('This account is disabled');
     }
 
+    if (await this.mfaService.isEnabled(user.id)) {
+      const challengeToken = await this.mfaService.createChallenge(user.id);
+      this.logger.log(
+        JSON.stringify({ event: 'auth.login.mfa_challenge', userId: user.id }),
+      );
+      return { mfaRequired: true, challengeToken };
+    }
+
     this.logger.log(
       JSON.stringify({ event: 'auth.login', userId: user.id, role: user.role }),
     );
+    return this.issueTokens(this.toSafeUser(user));
+  }
+
+  async issueTokensForUser(user: User): Promise<AuthResponseDto> {
     return this.issueTokens(this.toSafeUser(user));
   }
 
@@ -138,9 +163,17 @@ export class AuthService {
       );
     }
 
-    const record = await this.redisService.get<RefreshTokenRecord>(
-      `${REFRESH_TOKEN_PREFIX}${userId}`,
-    );
+    const key = `${REFRESH_TOKEN_PREFIX}${userId}`;
+    const rawRecord = await this.redisService.getRaw(key);
+    if (!rawRecord) {
+      throw new UnauthorizedException('The refresh token is not active');
+    }
+    let record: RefreshTokenRecord;
+    try {
+      record = JSON.parse(rawRecord) as RefreshTokenRecord;
+    } catch {
+      throw new UnauthorizedException('The refresh token is not active');
+    }
     if (!record || !this.safeEqual(record.tokenHash, tokenHash)) {
       throw new UnauthorizedException('The refresh token is not active');
     }
@@ -153,7 +186,9 @@ export class AuthService {
     this.logger.log(
       JSON.stringify({ event: 'auth.refresh_token.used', userId }),
     );
-    return this.issueTokens(user);
+    // Atomic compare-and-swap prevents two concurrent refreshes with the same
+    // token from both succeeding (refresh token reuse).
+    return this.issueTokens(user, { key, expectedRaw: rawRecord });
   }
 
   async logout(userId: number): Promise<{ success: true }> {
@@ -217,6 +252,26 @@ export class AuthService {
       JSON.stringify({ event: 'auth.password_reset.created', userId: user.id }),
     );
 
+    try {
+      const ttlMinutes = Math.round(PASSWORD_RESET_TTL_SECONDS / 60);
+      await this.notificationClient.sendEmail({
+        to: user.email,
+        subject: 'Password reset code',
+        text: `Your password reset code: ${code}. It expires in ${ttlMinutes} minutes. If you did not request this, ignore this email.`,
+        html: `<p>Your password reset code: <strong>${code}</strong></p><p>It expires in ${ttlMinutes} minutes. If you did not request this, ignore this email.</p>`,
+        dedupeKey: `password-reset:${user.id}:${code}`,
+      });
+    } catch (error) {
+      await this.redisService.del(`${PASSWORD_RESET_PREFIX}${user.id}`);
+      this.logger.warn(
+        JSON.stringify({
+          event: 'auth.password_reset.delivery_failed',
+          userId: user.id,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+
     const nodeEnv =
       this.configService.get<string>('app.nodeEnv') ?? 'development';
     const exposeDevCode = nodeEnv === 'development' || nodeEnv === 'test';
@@ -244,8 +299,14 @@ export class AuthService {
     }
 
     const key = `${PASSWORD_RESET_PREFIX}${user.id}`;
-    const record = await this.redisService.get<{ code: string }>(key);
-    if (!record?.code) {
+    const rawRecord = await this.redisService.getRaw(key);
+    let record: { code: string } | null = null;
+    try {
+      record = rawRecord ? (JSON.parse(rawRecord) as { code: string }) : null;
+    } catch {
+      record = null;
+    }
+    if (!rawRecord || !record?.code) {
       throw new BadRequestException('Invalid or expired reset code');
     }
 
@@ -254,11 +315,14 @@ export class AuthService {
       throw new BadRequestException('Invalid or expired reset code');
     }
 
+    // Atomic consume: only one concurrent reset submission can succeed.
+    const consumed = await this.redisService.consumeIfEquals(key, rawRecord);
+    if (!consumed) {
+      throw new BadRequestException('Invalid or expired reset code');
+    }
+
     await this.usersService.update(user.id, { password: dto.newPassword });
-    await this.redisService.del(
-      key,
-      `${PASSWORD_RESET_ATTEMPTS_PREFIX}${user.id}`,
-    );
+    await this.redisService.del(`${PASSWORD_RESET_ATTEMPTS_PREFIX}${user.id}`);
     await this.redisService.del(`${REFRESH_TOKEN_PREFIX}${user.id}`);
 
     this.logger.log(
@@ -283,10 +347,10 @@ export class AuthService {
     resetKey: string,
   ): Promise<void> {
     const attemptsKey = `${PASSWORD_RESET_ATTEMPTS_PREFIX}${userId}`;
-    const attempts = await this.redisService.incr(attemptsKey);
-    if (attempts === 1) {
-      await this.redisService.expire(attemptsKey, PASSWORD_RESET_TTL_SECONDS);
-    }
+    const attempts = await this.redisService.incrementWithTtl(
+      attemptsKey,
+      PASSWORD_RESET_TTL_SECONDS,
+    );
 
     if (attempts >= PASSWORD_RESET_MAX_ATTEMPTS) {
       await this.redisService.del(resetKey, attemptsKey);
@@ -309,10 +373,10 @@ export class AuthService {
     message: string;
   }): Promise<void> {
     const key = `${options.prefix}${options.ip}`;
-    const count = await this.redisService.incr(key);
-    if (count === 1) {
-      await this.redisService.expire(key, options.windowSeconds);
-    }
+    const count = await this.redisService.incrementWithTtl(
+      key,
+      options.windowSeconds,
+    );
 
     if (count > options.max) {
       this.logger.warn(
@@ -333,7 +397,10 @@ export class AuthService {
     }
   }
 
-  private async issueTokens(user: User): Promise<AuthResponseDto> {
+  private async issueTokens(
+    user: User,
+    rotation?: { key: string; expectedRaw: string },
+  ): Promise<AuthResponseDto> {
     const accessPayload: JwtPayload = {
       sub: String(user.id),
       email: user.email,
@@ -364,11 +431,23 @@ export class AuthService {
       tokenHash: this.hashToken(refreshToken),
       issuedAt: new Date().toISOString(),
     };
-    await this.redisService.set(
-      `${REFRESH_TOKEN_PREFIX}${user.id}`,
-      record,
-      refreshExpiresIn,
-    );
+    if (rotation) {
+      const swapped = await this.redisService.compareAndSet(
+        rotation.key,
+        rotation.expectedRaw,
+        JSON.stringify(record),
+        refreshExpiresIn,
+      );
+      if (!swapped) {
+        throw new UnauthorizedException('The refresh token is not active');
+      }
+    } else {
+      await this.redisService.set(
+        `${REFRESH_TOKEN_PREFIX}${user.id}`,
+        record,
+        refreshExpiresIn,
+      );
+    }
     this.logger.log(
       JSON.stringify({ event: 'refresh.token.created', userId: user.id }),
     );

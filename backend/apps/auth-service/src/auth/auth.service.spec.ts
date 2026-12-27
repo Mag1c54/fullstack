@@ -18,13 +18,26 @@ const user = {
   isActive: true,
 } as unknown as User;
 
+function rawValue(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
 function createRedisStub() {
   const store = new Map<string, unknown>();
 
   const stub = {
     get: vi.fn(async (key: string) => (store.get(key) ?? null) as never),
+    getRaw: vi.fn(async (key: string) => {
+      if (!store.has(key)) return null;
+      return rawValue(store.get(key));
+    }),
     set: vi.fn(async (key: string, value: unknown) => {
       store.set(key, value);
+    }),
+    setNx: vi.fn(async (key: string, value: unknown) => {
+      if (store.has(key)) return false;
+      store.set(key, value);
+      return true;
     }),
     del: vi.fn(async (...keys: string[]) => {
       let deleted = 0;
@@ -40,6 +53,27 @@ function createRedisStub() {
       store.set(key, next);
       return next;
     }),
+    incrementWithTtl: vi.fn(async (key: string) => {
+      const next = Number(store.get(key) ?? 0) + 1;
+      store.set(key, next);
+      return next;
+    }),
+    consumeIfEquals: vi.fn(async (key: string, expected: string) => {
+      if (!store.has(key) || rawValue(store.get(key)) !== expected) {
+        return false;
+      }
+      store.delete(key);
+      return true;
+    }),
+    compareAndSet: vi.fn(
+      async (key: string, expected: string, next: string) => {
+        if (!store.has(key) || rawValue(store.get(key)) !== expected) {
+          return false;
+        }
+        store.set(key, next);
+        return true;
+      },
+    ),
     expire: vi.fn(async () => 1),
   };
 
@@ -70,6 +104,15 @@ function createService(options: { nodeEnv?: string; user?: User | null } = {}) {
     ),
   };
 
+  const mfaService = {
+    isEnabled: vi.fn(async () => false),
+    createChallenge: vi.fn(async () => 'challenge-token'),
+  };
+  const notificationClient = {
+    sendEmail: vi.fn(async () => undefined),
+    sendSms: vi.fn(async () => undefined),
+  };
+
   const service = new AuthService(
     usersService as unknown as UsersService,
     {} as PasswordService,
@@ -77,9 +120,19 @@ function createService(options: { nodeEnv?: string; user?: User | null } = {}) {
     configService as unknown as ConfigService,
     { log: vi.fn() } as unknown as AuditService,
     redisService as unknown as RedisService,
+    mfaService as never,
+    notificationClient as never,
   );
 
-  return { service, store, redisService, usersService, configService };
+  return {
+    service,
+    store,
+    redisService,
+    usersService,
+    configService,
+    mfaService,
+    notificationClient,
+  };
 }
 
 describe('AuthService password reset', () => {
@@ -178,5 +231,31 @@ describe('AuthService password reset', () => {
     });
     expect(store.has('password-reset:1')).toBe(false);
     expect(redisService.del).toHaveBeenCalledWith('refresh-token:user:1');
+  });
+
+  it('sends the reset code by email and drops it when delivery fails', async () => {
+    const ok = createService();
+    const result = await ok.service.forgotPassword(
+      'user@example.com',
+      '10.0.0.6',
+    );
+    expect(ok.notificationClient.sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'user@example.com',
+        text: expect.stringContaining(result.devCode as string),
+      }),
+    );
+    expect(ok.store.has('password-reset:1')).toBe(true);
+
+    const failing = createService();
+    failing.notificationClient.sendEmail.mockRejectedValue(
+      new Error('mail down'),
+    );
+    const failedResult = await failing.service.forgotPassword(
+      'user@example.com',
+      '10.0.0.7',
+    );
+    expect(failedResult.message).toContain('If the account exists');
+    expect(failing.store.has('password-reset:1')).toBe(false);
   });
 });

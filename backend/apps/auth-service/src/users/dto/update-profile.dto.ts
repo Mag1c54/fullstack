@@ -11,4 +11,11 @@ export class UpdateProfileDto {
   @MaxLength(100)
   @IsOptional()
   name?: string;
+
+  @ApiPropertyOptional({ example: '+79990000000' })
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(20)
+  @IsOptional()
+  phone?: string;
 }

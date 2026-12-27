@@ -1,7 +1,17 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, Matches, MaxLength, MinLength } from 'class-validator';
-import { normalizeEmail, trimString } from '@app/common/common/utils/transformers.js';
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import {
+  normalizeEmail,
+  trimString,
+} from '@app/common/common/utils/transformers.js';
 
 export class RegisterDto {
   @ApiProperty({ example: 'Jane Doe', minLength: 2, maxLength: 100 })
@@ -22,7 +32,15 @@ export class RegisterDto {
   @MinLength(8)
   @MaxLength(72)
   @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/, {
-    message: 'password must contain at least one uppercase letter, one lowercase letter and one digit',
+    message:
+      'password must contain at least one uppercase letter, one lowercase letter and one digit',
   })
   password: string;
+
+  @ApiPropertyOptional({ example: '+79990000000' })
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(20)
+  @IsOptional()
+  phone?: string;
 }

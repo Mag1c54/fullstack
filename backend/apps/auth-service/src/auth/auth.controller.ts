@@ -21,7 +21,7 @@ import { Public } from '@app/common/common/decorators/public.decorator.js';
 import type { AuthenticatedUser } from '@app/common/common/interfaces/authenticated-user.interface.js';
 import type { RequestWithContext } from '@app/common/common/interfaces/request-with-context.interface.js';
 import { User } from '../users/user.entity.js';
-import { AuthService } from './auth.service.js';
+import { AuthService, type MfaChallengeResponse } from './auth.service.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -77,15 +77,17 @@ export class AuthController {
   async login(
     @Body() dto: LoginDto,
     @Req() request: RequestWithContext,
-  ): Promise<AuthResponseDto> {
+  ): Promise<AuthResponseDto | MfaChallengeResponse> {
     const result = await this.authService.login(dto, this.clientIp(request));
-    await this.auditService.log({
-      action: 'auth.login',
-      actorId: result.user.id,
-      entityType: 'user',
-      entityId: result.user.id,
-      requestId: request.requestId,
-    });
+    if (!('mfaRequired' in result)) {
+      await this.auditService.log({
+        action: 'auth.login',
+        actorId: result.user.id,
+        entityType: 'user',
+        entityId: result.user.id,
+        requestId: request.requestId,
+      });
+    }
 
     return result;
   }

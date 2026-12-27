@@ -9,6 +9,7 @@ import { StructuredLogger } from '@app/common/logging/structured-logger.service.
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AuthAppModule, {
     bufferLogs: true,
+    rawBody: true,
     instrument: ObserveInstrument,
   });
   const logger = new Logger('AuthService');

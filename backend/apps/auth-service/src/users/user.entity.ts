@@ -1,4 +1,8 @@
-import { ApiHideProperty, ApiProperty } from '@nestjs/swagger';
+import {
+  ApiHideProperty,
+  ApiProperty,
+  ApiPropertyOptional,
+} from '@nestjs/swagger';
 import { Exclude } from 'class-transformer';
 import {
   Column,
@@ -25,6 +29,10 @@ export class User {
   @Column({ length: 255, unique: true })
   email: string;
 
+  @ApiPropertyOptional({ example: '+79990000000' })
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  phone: string | null;
+
   @ApiHideProperty()
   @Exclude()
   @Column({ select: false })
@@ -37,6 +45,10 @@ export class User {
   @ApiProperty({ example: true })
   @Column({ default: true })
   isActive: boolean;
+
+  @ApiProperty({ example: true })
+  @Column({ name: 'password_set', default: true })
+  passwordSet: boolean;
 
   @ApiProperty({ example: '2026-01-01T10:00:00.000Z' })
   @CreateDateColumn()
