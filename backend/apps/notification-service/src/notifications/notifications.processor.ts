@@ -26,9 +26,13 @@ export class NotificationsProcessor extends WorkerHost {
     );
 
     try {
-      this.notificationsService.deliver(envelope);
+      await this.notificationsService.deliver(envelope);
     } catch (error) {
-      await this.notificationsService.handleJobFailure(envelope, attempt, error);
+      await this.notificationsService.handleJobFailure(
+        envelope,
+        attempt,
+        error,
+      );
       throw error;
     }
 

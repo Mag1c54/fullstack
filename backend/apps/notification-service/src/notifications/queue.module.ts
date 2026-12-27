@@ -1,7 +1,12 @@
 ﻿import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
-import { NOTIFICATIONS_QUEUE } from '@app/common/redis/redis.constants.js';
+import {
+  EMAIL_QUEUE,
+  NOTIFICATIONS_QUEUE,
+  SMS_QUEUE,
+  WEBHOOKS_QUEUE,
+} from '@app/common/redis/redis.constants.js';
 
 @Global()
 @Module({
@@ -18,7 +23,12 @@ import { NOTIFICATIONS_QUEUE } from '@app/common/redis/redis.constants.js';
         },
       }),
     }),
-    BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE }),
+    BullModule.registerQueue(
+      { name: NOTIFICATIONS_QUEUE },
+      { name: EMAIL_QUEUE },
+      { name: SMS_QUEUE },
+      { name: WEBHOOKS_QUEUE },
+    ),
   ],
   exports: [BullModule],
 })

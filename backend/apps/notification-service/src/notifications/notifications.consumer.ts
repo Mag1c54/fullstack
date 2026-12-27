@@ -27,7 +27,8 @@ export class NotificationsConsumer implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const groupId = this.configService.get<string>('kafka.groupId') ?? 'notification-service';
+    const groupId =
+      this.configService.get<string>('kafka.groupId') ?? 'notification-service';
     const consumer = this.kafkaService.createConsumer(groupId, {
       sessionTimeout: 30_000,
       heartbeatInterval: 3_000,
@@ -44,7 +45,18 @@ export class NotificationsConsumer implements OnModuleInit, OnModuleDestroy {
       await consumer.run({
         eachMessage: async ({ topic, message }) => {
           const raw = message.value?.toString() ?? '';
-          await this.notificationsService.handleKafkaMessage(topic, raw);
+          try {
+            await this.notificationsService.handleKafkaMessage(topic, raw);
+          } catch (error) {
+            this.logger.error(
+              JSON.stringify({
+                event: 'notification.kafka_message_failed',
+                topic,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            );
+            throw error;
+          }
         },
       });
 

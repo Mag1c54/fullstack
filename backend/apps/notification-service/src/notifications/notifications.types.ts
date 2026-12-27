@@ -6,6 +6,14 @@ export interface NotificationJobData {
   attempt: number;
 }
 
-export function buildNotificationJobId(eventType: string, eventId: string): string {
-  return `notification-event-${eventType}-${eventId}`;
+function safeJobPart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_.-]/g, '-').slice(0, 120);
+}
+
+export function buildNotificationJobId(
+  eventType: string,
+  eventId: string,
+  attempt: number,
+): string {
+  return `notification-event-${safeJobPart(eventType)}-${safeJobPart(eventId)}-a${attempt}`;
 }

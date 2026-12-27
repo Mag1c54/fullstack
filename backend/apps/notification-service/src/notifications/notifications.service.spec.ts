@@ -23,6 +23,7 @@ describe('NotificationsService', () => {
     set: ReturnType<typeof vi.fn>;
     del: ReturnType<typeof vi.fn>;
     get: ReturnType<typeof vi.fn>;
+    getRaw: ReturnType<typeof vi.fn>;
   };
   let kafkaService: {
     publish: ReturnType<typeof vi.fn>;
@@ -37,6 +38,7 @@ describe('NotificationsService', () => {
       set: vi.fn().mockResolvedValue(undefined),
       del: vi.fn().mockResolvedValue(1),
       get: vi.fn().mockResolvedValue(null),
+      getRaw: vi.fn().mockResolvedValue('task.created.v1'),
     };
     kafkaService = {
       publish: vi.fn().mockResolvedValue(undefined),
@@ -44,7 +46,7 @@ describe('NotificationsService', () => {
     };
     queue = { add: vi.fn().mockResolvedValue({ id: 'job' }) };
     const configValues: Record<string, unknown> = {
-      'notification.retryDelaysMs': [0, 0, 0],
+      'notification.retryDelaysMs': [1000, 5000, 15000],
       'notification.idempotencyTtlSeconds': 86400,
     };
     const configService = {
@@ -84,7 +86,7 @@ describe('NotificationsService', () => {
       'notification-event',
       expect.objectContaining({ attempt: 0 }),
       expect.objectContaining({
-        jobId: 'notification-event-task.created.v1-ev-1',
+        jobId: 'notification-event-task.created.v1-ev-1-a0',
         attempts: 1,
         removeOnFail: true,
       }),
@@ -160,10 +162,11 @@ describe('NotificationsService', () => {
     );
   });
 
-  it('re-enqueues retry topic events with attempt data and deduplicates retries', async () => {
+  it('schedules retry topic events as delayed jobs with attempt-scoped jobId', async () => {
     const raw = JSON.stringify(envelope('ev-3'));
 
     await service.handleKafkaMessage('task.created.v1.retry.2', raw);
+    expect(redisService.getRaw).toHaveBeenCalledWith('notification:event:ev-3');
     expect(redisService.setNx).toHaveBeenCalledWith(
       'notification:retry:task.created.v1:ev-3:2',
       '1',
@@ -173,7 +176,8 @@ describe('NotificationsService', () => {
       'notification-event',
       expect.objectContaining({ attempt: 2 }),
       expect.objectContaining({
-        jobId: 'notification-event-task.created.v1-ev-3',
+        jobId: 'notification-event-task.created.v1-ev-3-a2',
+        delay: 5000,
         removeOnFail: true,
       }),
     );
@@ -184,7 +188,33 @@ describe('NotificationsService', () => {
     expect(queue.add).not.toHaveBeenCalled();
   });
 
-  it('records DLQ messages in Redis and ignores malformed messages', async () => {
+  it('ignores retry events whose base event was not accepted', async () => {
+    redisService.getRaw.mockResolvedValueOnce(null);
+    await service.handleKafkaMessage(
+      'task.created.v1.retry.1',
+      JSON.stringify(envelope('ev-orphan')),
+    );
+    expect(redisService.setNx).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('records out-of-range retry attempts in the DLQ', async () => {
+    await service.handleKafkaMessage(
+      'task.created.v1.retry.4',
+      JSON.stringify(envelope('ev-range')),
+    );
+    expect(redisService.set).toHaveBeenCalledWith(
+      'notification:dlq:ev-range',
+      expect.objectContaining({
+        topic: 'task.created.v1.dlq',
+        reason: 'retry attempt 4 out of range',
+      }),
+      7 * 24 * 60 * 60,
+    );
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('records DLQ messages in Redis and records malformed messages', async () => {
     await service.handleKafkaMessage(
       'task.created.v1.dlq',
       JSON.stringify(envelope('ev-dlq')),
@@ -202,10 +232,28 @@ describe('NotificationsService', () => {
     await expect(
       service.handleKafkaMessage('task.created.v1', 'not-json'),
     ).resolves.toBeUndefined();
+    expect(redisService.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^notification:dlq:malformed:/),
+      expect.objectContaining({
+        topic: 'task.created.v1',
+        reason: 'malformed message',
+        rawSnippet: 'not-json',
+      }),
+      expect.any(Number),
+    );
+
+    redisService.set.mockClear();
     await expect(
       service.handleKafkaMessage('task.created.v1.dlq', 'not-json'),
     ).resolves.toBeUndefined();
-    expect(redisService.set).not.toHaveBeenCalled();
+    expect(redisService.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^notification:dlq:malformed:/),
+      expect.objectContaining({
+        topic: 'task.created.v1.dlq',
+        reason: 'malformed message',
+      }),
+      expect.any(Number),
+    );
     expect(queue.add).not.toHaveBeenCalled();
   });
 
