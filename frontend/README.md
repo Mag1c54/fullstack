@@ -2,6 +2,7 @@
 
 Шаблонный frontend для проверки всех эндпоинтов backend (NestJS API).
 React 19 + TypeScript + Vite + FSD + TanStack Query + Zustand + Ant Design 6.
+Real-time: Socket.IO для чата и SSE (`fetch` + `ReadableStream`) для уведомлений.
 
 ## Запуск
 
@@ -32,12 +33,23 @@ VITE_API_URL=http://localhost:3010/api
 
 ## Что покрыто
 
-- Auth: register, login, logout, refresh (авто в интерсепторе), forgot/reset password.
+- Auth: register, login, logout, refresh (авто в интерсепторе, single-flight),
+  forgot/reset password, OTP-вход, MFA challenge/verify (в т.ч. после OTP/OAuth),
+  OAuth 2.0 (Google/Yandex) вход, callback и привязка провайдера из профиля.
 - Products v1 и v2: список, фильтры/поиск/сортировка, CRUD, получение по id.
-- Orders: список/фильтры, создание, смена статуса, отмена, детали.
+- Orders: список/фильтры, создание, смена статуса, отмена, детали, Drawer платежей заказа.
+- Payments: список/фильтры, создание, mock-confirm, возвраты (admin/manager).
 - Users (admin), Departments, Employees (+ загрузка/удаление изображения), Tasks, Audit Logs.
+- Notifications: список/фильтры/непрочитанные, preferences, SSE badge в шапке.
+- Email-рассылки: шаблоны, кампании, доставки, suppression-лист (admin/manager).
+- SMS-рассылки: шаблоны, кампании, сообщения, opt-outs (admin/manager).
+- Reports: задания PDF/XLSX/CSV, статус/скачивание/удаление и cron-расписания
+  (admin — все типы, manager — только orders/products/tasks, user — без доступа).
+- Webhooks: endpoints, секреты/ротация, тест, журнал доставок/retry, каталог событий (admin).
+- Доступ к маршрутам и меню ограничен ролью (`RoleRoute`): users/webhooks/audit — admin,
+  employees/email-campaigns/sms-campaigns/reports — admin/manager.
 - Chat: история сообщений через REST, live-отправка/доставка через Socket.IO, online-presence и typing-индикатор.
-- Profile (`users/me`, `auth/me`, обновление), System/Health (`/`, `/health`, `/health/redis`).
+- Profile (`users/me`, `auth/me`, обновление, MFA, OAuth-привязки), System/Health (`/`, `/health`, `/health/redis`).
 
 На каждой странице доступен просмотр сырого JSON-ответа (Drawer «View»).
 
@@ -50,11 +62,12 @@ VITE_API_URL=http://localhost:3010/api
 src/
   app/      # providers, router (+ guards), styles
   pages/    # страницы-маршруты (lazy), тонкая композиция UI + columns.tsx
-  widgets/  # app-layout
-  features/ # CRUD-модалки форм по доменам
+  widgets/  # app-layout (+ NotificationBell)
+  features/ # CRUD-модалки форм по доменам, notification-bell
   entities/ # session (Zustand + persist, usePermissions)
-  shared/   # api (http, endpoints, chat-socket, session-bridge), config, lib (utils, dictionaries),
-            # types, ui (DataTable, FilterBar, FormModal, ...), hooks (useTableState, ...)
+  shared/   # api (http, endpoints, chat-socket, notifications-stream, session-bridge, query-cache),
+            # config, lib (utils, dictionaries, oauth), types, ui (DataTable, FilterBar, FormModal, ...),
+            # hooks (useTableState, useDetailDrawer, ...)
   test/     # setup для Vitest + Testing Library
 ```
 

@@ -13,6 +13,7 @@
 - Zustand 5 (`persist`) — **только сессия/UI-состояние** (сейчас: токены + user)
 - Axios — HTTP-клиент + интерсепторы (`shared/api/http.ts`)
 - Socket.IO client (`socket.io-client`) — real-time чат (`shared/api/chat-socket.ts`, namespace `/chat`)
+- SSE через `fetch` + `ReadableStream` — real-time уведомления (`shared/api/notifications-stream.ts`, без EventSource/Socket.IO)
 - Ant Design 6 + `@ant-design/icons` — единый UI
 - dayjs — даты/фильтры диапазонов
 
@@ -38,21 +39,25 @@ Backend по умолчанию: `http://localhost:3010/api/docs` (API Gateway).
 src/
   app/        # инициализация: providers (QueryClient, AntD theme/App), router, guards, глобальные стили
     providers/
-    router/   # lazy routes + ProtectedRoute / PublicOnlyRoute
+    router/   # lazy routes + ProtectedRoute / PublicOnlyRoute / RoleRoute
     styles/
   pages/      # страницы-маршруты. Только композиция: фильтры + таблица + модалки/дроверы
               # рядом с index.tsx могут лежать columns.tsx (описание колонок таблицы)
-  widgets/    # крупные блоки. Сейчас: app-layout (Sider + Header + Content)
-  features/   # пользовательские сценарии: CRUD-модалки (product/order/user/employee/task/department-form)
+  widgets/    # крупные блоки. Сейчас: app-layout (Sider + Header + Content + NotificationBell)
+  features/   # пользовательские сценарии: CRUD-модалки (product/order/user/employee/task/department-form),
+              # notification-bell (SSE-подписка + badge непрочитанных)
   entities/   # доменные модели/состояние
     session/  # Zustand-стор сессии + helpers (getAccessToken, setSession, clearSession, usePermissions)
   shared/
     api/      # http.ts (axios + refresh), endpoints.ts (все вызовы API), session-bridge.ts,
-              # chat-socket.ts (Socket.IO namespace /chat, handshake auth, sendChatMessage)
+              # query-cache.ts (регистрация QueryClient для очистки при смене/выходе сессии),
+              # chat-socket.ts (Socket.IO namespace /chat, handshake auth, sendChatMessage),
+              # notifications-stream.ts (SSE-парсер, fetch-поток, refresh при 401, backoff)
     config/   # env.ts
-    lib/      # utils.ts (formatMoney, formatDate, getErrorMessage, toDateRangeParams),
-              # dictionaries.ts (опции селектов, статусы, цвета тегов, переходы статусов)
-    types/    # index.ts (доменные типы), api.ts (DTO и response-типы)
+    lib/      # utils.ts (formatMoney, formatMinorMoney, createIdempotencyKey, formatDate,
+              # getErrorMessage, toDateRangeParams), dictionaries.ts (опции, статусы, цвета, переходы,
+              # REPORT_MANAGER_TYPES), oauth.ts (OAUTH_ERROR_MESSAGES, describeOAuthError)
+    types/    # index.ts (доменные типы: User.phone/passwordSet), api.ts (DTO и response-типы)
     ui/       # UI-примитивы: PageHeader, DataTable, FilterBar, FormModal, SortControls,
               # JsonPreview, JsonDrawer, StatusTag, BooleanTag, AccessDenied, StatCard, AuthShell
     hooks/    # useTableState, useEditorModal, useDetailDrawer, useApiMutation, useDebouncedValue
@@ -66,9 +71,11 @@ src/
 
 - `app/providers/` — только провайдеры (QueryClient с retry/refetch настройками, AntD
   theme и `App`). Не добавлять сюда бизнес-состояние.
-- `app/router/guards.tsx` — `ProtectedRoute` (редирект на `/login` без токена) и
-  `PublicOnlyRoute` (редирект на `/dashboard` с токеном). `app/router/index.tsx` —
-  lazy-страницы через `React.lazy` + `Suspense`, маршруты и редирект `*`.
+- `app/router/guards.tsx` — `ProtectedRoute` (редирект на `/login` без токена),
+  `PublicOnlyRoute` (редирект на `/dashboard` с токеном) и `RoleRoute` (проверка роли,
+  иначе `AccessDenied`). `app/router/index.tsx` — lazy-страницы через `React.lazy` +
+  `Suspense`, маршруты и редирект `*`; admin-only `/users`, `/webhooks`, `/audit`;
+  admin/manager `/employees`, `/email-campaigns`, `/sms-campaigns`, `/reports`.
 - `app/styles/index.css` — только общие классы/переменные (`page-header`, `page-card`,
   `toolbar`, `pre-json`, `stat-card`), без стилей конкретных страниц.
 - `pages/<domain>/index.tsx` — один маршрут = один именованный экспорт `XxxPage`;
@@ -76,14 +83,16 @@ src/
   Колонки таблиц выносятся в `pages/<domain>/columns.tsx` и не содержат запросов.
   Не импортировать другие страницы.
 - `widgets/` — крупные переиспользуемые блоки каркаса (`app-layout`: меню, шапка,
-  refresh/logout); не содержит логики конкретных доменов.
+  refresh/logout, `NotificationBell`); не содержит логики конкретных доменов.
 - `features/` — пользовательские сценарии: модальные формы CRUD (`<domain>-form`),
   принимают `open`, `editing`, `form`, `loading`, `onCancel`, `onSubmit`; запросы и
-  мутации остаются в `pages`.
+  мутации остаются в `pages`; `notification-bell` — badge непрочитанных + SSE-подписка
+  (`useNotificationsStream`) с обновлением кэша `['notifications']` и unread-count.
 - `entities/` — доменные модели/сторы: `entities/session/model.ts` — Zustand `persist`
   (user + токены), helpers `setSession/clearSession/getAccessToken/getRefreshToken` и
   `usePermissions()` → `{ role, isAdmin, canWrite }` (`admin`/`manager` — запись, `admin` —
-  удаление). При загрузке модуль регистрирует сессию в `shared/api/session-bridge.ts`.
+  удаление). При загрузке модуль регистрирует сессию в `shared/api/session-bridge.ts`;
+  `clear()` и смена пользователя очищают TanStack Query cache через `query-cache.ts`.
 - `shared/api/http.ts` — единственный axios-клиент с интерсепторами (также экспортирует
   `refreshAccessToken` для восстановления сессии сокета); `shared/api/endpoints.ts` —
   все запросы, сгруппированные по доменам, и распаковка ответов backend. Компоненты
@@ -92,6 +101,11 @@ src/
   Socket.IO-клиент чата: токен читается из session-bridge на каждую попытку подключения,
   при `io server disconnect`/ошибке истёкшего токена сессия обновляется один раз через
   `refreshAccessToken`, затем сокет переподключается (с guard от бесконечного цикла).
+  `shared/api/notifications-stream.ts` — SSE-клиент уведомлений: URL `/api/v1/notifications/stream`,
+  Bearer-заголовок, инкрементальный парсер чанков/CRLF, обработка событий `notification|read|heartbeat`,
+  refresh токена при 401 и переподключение с backoff (cleanup через AbortController); повторный
+  401 без нового токена очищает сессию и бросает `NotificationStreamError`, `onOpen` сбрасывает backoff.
+  `shared/lib/oauth.ts` — человекочитаемые сообщения `OAUTH_ERROR_MESSAGES`/`describeOAuthError`.
 - `shared/lib/utils.ts` — чистые функции без React/состояния; `shared/lib/dictionaries.ts` —
   справочники опций/статусов/цветов и правила переходов статусов заказов; `shared/config/env.ts` —
   константы окружения и ключи localStorage; `shared/types/` — типы без логики.
@@ -102,7 +116,8 @@ src/
 - `shared/hooks/` — общие хуки состояния/запросов (barrel из `@/shared/hooks`):
   `useTableState` (page/limit/sort/order + сброс страницы при смене сортировки),
   `useEditorModal` (Form + open/editing/openCreate/openEdit/closeAfterSave),
-  `useDetailDrawer` (загрузка детали по id или локальная запись через `show`),
+  `useDetailDrawer` (загрузка детали по id или локальная запись через `show`; race guard по
+  request id, `loading`, закрытие инвалидирует запрос),
   `useApiMutation` (success/error через `App.useApp().message` + инвалидация query-ключей),
   `useDebouncedValue` (поиск с задержкой 300 мс).
 - Тесты лежат рядом с кодом: `*.spec.ts` / `*.spec.tsx` (см. раздел «Тесты»).
@@ -145,14 +160,48 @@ src/
 
 ### Форматы ответов backend (важно!)
 
-| Домен                                         | List                    | Item endpoints                      |
-| --------------------------------------------- | ----------------------- | ----------------------------------- |
-| auth/login/register/refresh                   | —                       | объект `AuthResponse` (без обёртки) |
-| auth/me, users, products, orders, audit, chat | `{ data, meta }`        | `{ data }`                          |
-| products v2                                   | `{ items, pagination }` | `{ item }`                          |
-| departments, employees, tasks                 | `{ items, meta }`       | **сырой объект** (без `{ data }`)   |
+| Домен                                                                                                    | List                    | Item endpoints                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| auth/login/register/refresh, otp/verify (login), oauth/:provider/exchange, mfa/verify                    | —                       | `AuthResponse` (без обёртки) либо `{ mfaRequired: true, challengeToken }` (кроме register/refresh/mfa-verify); `otp/verify` других purpose — `{ verified: true, purpose }` |
+| auth/me, users, products v1, orders, audit, chat, payments, notifications, email, sms, webhooks, reports | `{ data, meta }`        | `{ data }`                                                                                                                                                                 |
+| products v2                                                                                              | `{ items, pagination }` | `{ item }`                                                                                                                                                                 |
+| departments, employees, tasks                                                                            | `{ items, meta }`       | **сырой объект** (без `{ data }`)                                                                                                                                          |
+| notifications/stream                                                                                     | SSE                     | `event: notification \| read \| heartbeat` (fetch + ReadableStream)                                                                                                        |
+| reports/jobs/:id/download                                                                                | —                       | Blob + `Content-Disposition` (axios `responseType: 'blob'`)                                                                                                                |
 
 - `departments/employees/tasks` отвечают сырыми сущностями — не оборачивать в `.data`.
+- Новые домены (`notifications`, `email`, `sms`, `payments`, `webhooks`, `reports`) в
+  `endpoints.ts` распаковывают `{ data, meta }` → `{ data, meta }`, а item/mutation —
+  `r.data.data`; `authApi.login` возвращает `AuthResponse | MfaChallengeResponse`,
+  `otpApi.verify` — `AuthResponse | MfaChallengeResponse | { verified: true; purpose }`;
+  `oauthApi.exchange` — `AuthResponse | MfaChallengeResponse`; `mfaApi.verify` — `AuthResponse`.
+  `authApi.forgotPassword` → `{ message, devCode? }` (devCode только в dev/test),
+  `authApi.resetPassword` → `{ success: true }`; `oauthApi.link(provider)` делает
+  `POST /:provider/link` и возвращает `url` из `{ data: { url } }`.
+- `paymentsApi.create/refund` принимают `Idempotency-Key` (генерация —
+  `createIdempotencyKey()`), суммы в minor units (`formatMinorMoney`).
+- `reportsApi.downloadJob` возвращает `{ blob, fileName }` и парсит `content-disposition`
+  (`filename*` RFC 5987 + quoted/bare fallback); `webhooksApi.retryDelivery` возвращает
+  `WebhookDelivery` с `generation?`.
+- `User` содержит `phone: string | null` и `passwordSet: boolean`; при `passwordSet=false`
+  отключение MFA не требует пароль (только код), форма смены пароля учитывает OAuth-профиль.
+- `pages/login` поддерживает пароль, MFA challenge (`challengeToken` → `mfaApi.verify`),
+  OTP-вход (`otpApi.request/verify`, только email — SMS идёт на телефон из профиля; при
+  включённой MFA `otp/verify` тоже возвращает challenge), OAuth-кнопки
+  (`oauthApi.providers/startUrl`), показ `devCode`/`message` для forgot-password и
+  `?oauthError=` через `describeOAuthError`; `pages/oauth-callback` обменивает one-time code
+  и обрабатывает MFA challenge/ошибки.
+- `pages/orders` показывает платежи заказа в Drawer (`paymentsApi.list({ orderId })`,
+  создание/подтверждение mock); `pages/profile` — MFA setup/enable/disable (без пароля при
+  `passwordSet=false`) и OAuth linking (`oauthApi.link` → `window.location.assign`), алерты
+  `?oauthLinked=`/`?oauthError=`.
+- `pages/notifications` — список/фильтры/прочитать/удалить/preferences + SSE badge в шапке;
+  `pages/email-campaigns`, `pages/sms-campaigns`, `pages/reports`, `pages/webhooks` —
+  табы (шаблоны/кампании/журналы/suppressions/opt-outs; jobs/schedules; endpoints/deliveries/events,
+  webhooks только admin); `pages/reports` для manager показывает только типы
+  `REPORT_MANAGER_TYPE_OPTIONS` (`orders|products|tasks`) и скрывает admin-only; `pages/payments` —
+  список/создание/refund/mock-confirm; `pages/users`, `pages/audit`, `pages/employees` — AccessDenied
+  для недоступных ролей, навигация в `app-layout` фильтруется по роли.
 - Upload картинки сотрудника: `POST /v1/employees/:id/image`, multipart, **поле `image`**,
   ответ `{ employee, image }`; удаление — `DELETE /v1/employees/:id/image` → `{ employee, image: null }`.
 - Продукты v2 добавляют `inStock`, `priceFormatted`, `categoryLabel`.
@@ -182,17 +231,28 @@ src/
 ### Покрытие эндпоинтов
 
 - `pages/login`, `pages/register` — login/register/logout (logout в `widgets/app-layout`),
-  forgot/reset password (модалки на логине), refresh (интерсептор).
+  forgot/reset password (модалки на логине, показ `devCode`/`message`), refresh (интерсептор,
+  single-flight), OTP-вход (email), MFA challenge (пароль/OTP/OAuth), OAuth-кнопки
+  (`providers` → `startUrl`) и обработка `oauthError`.
+- `pages/oauth-callback` — обмен `?code=&provider=` (`oauthApi.exchange`), MFA challenge при
+  необходимости, сохранение сессии, редирект на `/dashboard`/`/login` с ошибкой.
 - `pages/dashboard` — `GET /`, `GET /health`, сводка счётчиков.
 - `pages/products` — v1 и v2 (переключатель `Segmented`), фильтры/сортировка/поиск, CRUD, GET по id.
-- `pages/orders` — список/фильтры, create, смена статуса, отмена, GET по id.
+- `pages/orders` — список/фильтры, create, смена статуса, отмена, GET по id, Drawer платежей заказа.
+- `pages/payments` — список/фильтры, создание платежа, mock-confirm, возврат (admin/manager).
 - `pages/users` — admin CRUD (для не-админа показывается Alert).
 - `pages/departments`, `pages/employees`, `pages/tasks` — CRUD + изображение сотрудника.
+- `pages/notifications` — список/непрочитанные/тип, read/read-all/delete, preferences; SSE badge.
+- `pages/email-campaigns` — табы шаблоны/кампании/доставки/suppressions (admin/manager).
+- `pages/sms-campaigns` — табы шаблоны/кампании/сообщения/opt-outs (admin/manager).
+- `pages/reports` — табы jobs (создание PDF/XLSX/CSV, статус, скачивание, удаление) и schedules.
+- `pages/webhooks` — endpoints CRUD/test/rotate, deliveries+retry, events (только admin).
 - `pages/chat` — real-time чат: история `GET /v1/chat/messages`, отправка через
   Socket.IO `message:send`, presence/typing, статус подключения и авто-переподключение.
 - `pages/audit` — список с фильтрами (admin).
 - `pages/profile` — `users/me`, `auth/me`, обновление профиля (backend `UpdateProfileDto`
-  принимает только `name`; email/role/password меняются админом через `users/:id`).
+  принимает только `name`; email/role/password меняются админом через `users/:id`),
+  MFA setup/enable/disable, привязка/отвязка OAuth-аккаунтов.
 - `pages/health` — `GET /`, `GET /health`, `GET /api/v1/health/redis` с сырым JSON.
 
 ## Чек-лист при добавлении нового эндпоинта/домена
@@ -220,24 +280,33 @@ src/
   тестов очищать сессию (`clearSession()`).
 - Что уже покрыто:
   - `shared/lib/utils.spec.ts` — `getErrorMessage`, `formatDate`, `formatMoney`,
-    `toDateRangeParams`;
-  - `entities/session/model.spec.ts` — Zustand-сессия, persist, helpers, очистка токенов;
+    `formatMinorMoney`, `createIdempotencyKey`, `toDateRangeParams`;
+  - `entities/session/model.spec.ts` — Zustand-сессия, persist, helpers, очистка токенов
+    и query cache при `clear()`/смене пользователя;
   - `shared/api/http.spec.ts` — Bearer-заголовок, 401 → refresh → retry, single-flight
-    refresh для параллельных запросов, очистка сессии при ошибке refresh, запрет
-    повторного retry, пропуск refresh для auth-эндпоинтов и без refresh-токена;
+    refresh для параллельных запросов (включая сброс promise после ошибки/без токена),
+    очистка только своей сессии при ошибке refresh, запрет повторного retry, пропуск
+    refresh для auth-эндпоинтов и без refresh-токена;
   - `shared/api/endpoints.spec.ts` — контракт распаковки ответов всех доменов
     (v1/v2 products, `{ data }`, `{ items, meta }`, сырые сущности CRM, multipart image,
-    chat history/send, version-neutral system endpoints);
+    chat history/send, version-neutral system endpoints, OTP/OAuth MFA challenge,
+    `oauthApi.link`, forgot/reset, `filename*` парсинг `Content-Disposition`, retryDelivery);
   - `shared/api/chat-socket.spec.ts` — handshake auth с актуальным токеном, refresh +
     reconnect при `io server disconnect`/истёкшем токене, guard от повторного refresh,
     ack и таймаут `sendChatMessage`;
+  - `shared/api/notifications-stream.spec.ts` — парсинг SSE-чанков/CRLF и multi-line data,
+    URL потока, reconnect/refresh при 401, повторный 401 очищает сессию, `onOpen`,
+    stop через AbortController;
   - `shared/hooks/useTableState.spec.ts` — пагинация и сброс страницы при сортировке;
   - `shared/hooks/useDebouncedValue.spec.ts` — задержка и отбрасывание устаревших значений;
   - `shared/hooks/useApiMutation.spec.tsx` — success/error сообщения, onSuccess, инвалидация;
-  - `app/router/guards.spec.tsx` — `ProtectedRoute` и `PublicOnlyRoute`;
+  - `shared/hooks/useDetailDrawer.spec.tsx` — race guard при быстром переключении id,
+    `loading` и инвалидация при закрытии;
+  - `app/router/guards.spec.tsx` — `ProtectedRoute`, `PublicOnlyRoute` и `RoleRoute`;
   - `shared/ui/PageHeader.spec.tsx` — заголовок/подзаголовок/extra;
   - `shared/ui/JsonPreview.spec.tsx` — форматированный JSON и ошибка backend;
-  - `pages/login/index.spec.tsx` — успешный вход (сессия + редирект) и ошибка входа;
+  - `pages/login/index.spec.tsx` — успешный вход (сессия + редирект), ошибка входа,
+    OTP-вход c MFA challenge, forgot-password c `devCode`, отсутствие seed-подсказок;
   - `pages/chat/utils.spec.ts` — merge/дедупликация сообщений по `id`, сортировка,
     инициалы, определение своих сообщений, формат typing-текста;
   - `pages/chat/index.spec.tsx` — история + live-сообщения/presence/typing, отправка через

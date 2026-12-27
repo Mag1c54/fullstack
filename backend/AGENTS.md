@@ -27,9 +27,10 @@ A route handler can return a web `Response`, a `ReadableStream` or an async gene
 
 Nest's packages are ESM only, and this project is ESM too: relative imports end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, the NestJS monorepo lives under `backend/apps/*` (five services:
+In this project, the NestJS monorepo lives under `backend/apps/*` (six services:
 `api-gateway` on 3010, `auth-service` on 3003, `employee-service` on 3002 + gRPC 50051,
-`task-service` on 3004, `notification-service` on 3005). Each `apps/<service>/src/main.ts`
+`task-service` on 3004, `notification-service` on 3005, `report-service` on 3006).
+Each `apps/<service>/src/main.ts`
 creates the app, `apps/<service>/src/app.module.ts` is its root module, and shared
 infrastructure lives in `libs/common/src`; cross-service contracts (Kafka topics/event
 envelope and the employee gRPC proto) live in `libs/contracts`. Builds go through
