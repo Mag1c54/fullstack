@@ -26,7 +26,10 @@ export class AppController {
         auth: this.configService.getOrThrow<string>('services.authUrl'),
         employee: this.configService.getOrThrow<string>('services.employeeUrl'),
         task: this.configService.getOrThrow<string>('services.taskUrl'),
-        notification: this.configService.getOrThrow<string>('services.notificationUrl'),
+        notification: this.configService.getOrThrow<string>(
+          'services.notificationUrl',
+        ),
+        report: this.configService.getOrThrow<string>('services.reportUrl'),
       },
     };
   }

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiGatewayModule } from '../apps/api-gateway/src/app.module.js';
@@ -31,8 +31,35 @@ describe('API Gateway proxy (e2e)', () => {
   let app: INestApplication;
   let upstream: Server;
   let upstreamUrl: string;
+  let gatewayPort: number;
   let healthDown = false;
   const previousEnv: Record<string, string | undefined> = {};
+
+  function rawGetPath(path: string): Promise<{ status: number; body: string }> {
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: gatewayPort,
+          method: 'GET',
+          path,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf8'),
+            }),
+          );
+          res.on('error', reject);
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+  }
 
   beforeAll(async () => {
     upstream = createServer((req, res) => {
@@ -121,6 +148,7 @@ describe('API Gateway proxy (e2e)', () => {
       'EMPLOYEE_SERVICE_URL',
       'TASK_SERVICE_URL',
       'NOTIFICATION_SERVICE_URL',
+      'REPORT_SERVICE_URL',
     ];
     for (const key of keys) {
       previousEnv[key] = process.env[key];
@@ -138,6 +166,8 @@ describe('API Gateway proxy (e2e)', () => {
       swagger: false,
     });
     await app.init();
+    await app.listen(0, '127.0.0.1');
+    gatewayPort = (app.getHttpServer().address() as AddressInfo).port;
   });
 
   afterAll(async () => {
@@ -165,6 +195,7 @@ describe('API Gateway proxy (e2e)', () => {
       employee: upstreamUrl,
       task: upstreamUrl,
       notification: upstreamUrl,
+      report: upstreamUrl,
     });
   });
 
@@ -214,6 +245,9 @@ describe('API Gateway proxy (e2e)', () => {
       .set('x-user-role', 'admin')
       .set('x-user-email', 'attacker@example.com')
       .set('x-internal-token', 'spoofed-token')
+      .set('x-forwarded-for', '203.0.113.10')
+      .set('x-real-ip', '203.0.113.10')
+      .set('forwarded', 'for=203.0.113.10')
       .set('x-trace-id', 'trace-from-client')
       .expect(201);
 
@@ -221,6 +255,9 @@ describe('API Gateway proxy (e2e)', () => {
     expect(anonymous.body.headers['x-user-role']).toBeUndefined();
     expect(anonymous.body.headers['x-user-email']).toBeUndefined();
     expect(anonymous.body.headers['x-internal-token']).toBeUndefined();
+    expect(anonymous.body.headers['x-forwarded-for']).toBe('127.0.0.1');
+    expect(anonymous.body.headers['x-real-ip']).toBeUndefined();
+    expect(anonymous.body.headers.forwarded).toBeUndefined();
     expect(anonymous.body.headers['x-trace-id']).toBe('trace-from-client');
     expect(anonymous.headers['x-trace-id']).toBe('trace-from-client');
 
@@ -246,9 +283,31 @@ describe('API Gateway proxy (e2e)', () => {
       'manager@example.com',
     );
     expect(authenticated.body.headers['x-user-name']).toBe('Store Manager');
-    expect(authenticated.body.headers['x-internal-token']).toBe(
-      process.env.INTERNAL_API_KEY,
-    );
+    expect(authenticated.body.headers['x-internal-token']).toBeUndefined();
+  });
+
+  it('rejects path traversal and non-canonical paths before proxying', async () => {
+    const encodedPaths = [
+      '/api/v1/auth/%2e%2e/%2e%2e/internal/reports/orders',
+      '/api/v1/auth/..%2f..%2finternal/reports/orders',
+      '/api/v1/auth/%2E%2E/users',
+      '/api/v1/auth//echo',
+      '/api/v1/auth/echo%5c..%5cusers',
+      '/api/v1/auth/echo%00',
+    ];
+    for (const path of encodedPaths) {
+      const response = await request(app.getHttpServer()).get(path);
+      expect(response.status, path).toBe(400);
+    }
+
+    for (const path of [
+      '/api/v1/auth/../users',
+      '/api/v1/auth/./echo',
+      '/api/v1/auth/..',
+    ]) {
+      const response = await rawGetPath(path);
+      expect(response.status, path).toBe(400);
+    }
   });
 
   it('does not trust an invalid bearer token', async () => {
@@ -309,6 +368,7 @@ describe('API Gateway proxy (e2e)', () => {
         employee: 'up',
         task: 'up',
         notification: 'up',
+        report: 'up',
       },
     });
 
@@ -324,6 +384,7 @@ describe('API Gateway proxy (e2e)', () => {
         employee: 'down',
         task: 'down',
         notification: 'down',
+        report: 'down',
       },
     });
     healthDown = false;

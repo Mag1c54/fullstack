@@ -22,6 +22,7 @@ async function bootstrap(): Promise<void> {
     globalPrefix: null,
     versioning: false,
     swagger: false,
+    trustProxy: false,
   });
   app.enableShutdownHooks();
 

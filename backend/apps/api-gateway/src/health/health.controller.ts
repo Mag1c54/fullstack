@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
-import { ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { HealthCheckService, HealthIndicatorService } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
 import { firstValueFrom } from 'rxjs';
@@ -14,7 +19,7 @@ import { Public } from '@app/common/common/decorators/public.decorator.js';
 import { evaluateServiceHealth } from '@app/common/health/service-health.js';
 
 interface ServiceEntry {
-  key: 'auth' | 'employee' | 'task' | 'notification';
+  key: 'auth' | 'employee' | 'task' | 'notification' | 'report';
   url: string;
 }
 
@@ -31,17 +36,36 @@ export class HealthController {
 
   @Public()
   @Get('health')
-  @ApiOperation({ summary: 'Aggregate gateway and downstream services health check' })
-  @ApiOkResponse({ description: 'Gateway and all downstream services are healthy' })
-  @ApiServiceUnavailableResponse({ description: 'One or more services are unavailable' })
+  @ApiOperation({
+    summary: 'Aggregate gateway and downstream services health check',
+  })
+  @ApiOkResponse({
+    description: 'Gateway and all downstream services are healthy',
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'One or more services are unavailable',
+  })
   async getHealth() {
     const entries: ServiceEntry[] = [
-      { key: 'auth', url: this.configService.getOrThrow<string>('services.authUrl') },
-      { key: 'employee', url: this.configService.getOrThrow<string>('services.employeeUrl') },
-      { key: 'task', url: this.configService.getOrThrow<string>('services.taskUrl') },
+      {
+        key: 'auth',
+        url: this.configService.getOrThrow<string>('services.authUrl'),
+      },
+      {
+        key: 'employee',
+        url: this.configService.getOrThrow<string>('services.employeeUrl'),
+      },
+      {
+        key: 'task',
+        url: this.configService.getOrThrow<string>('services.taskUrl'),
+      },
       {
         key: 'notification',
         url: this.configService.getOrThrow<string>('services.notificationUrl'),
+      },
+      {
+        key: 'report',
+        url: this.configService.getOrThrow<string>('services.reportUrl'),
       },
     ];
 
@@ -58,7 +82,9 @@ export class HealthController {
                 validateStatus: () => true,
               }),
             );
-            return response.status >= 200 && response.status < 300 ? 'up' : 'down';
+            return response.status >= 200 && response.status < 300
+              ? 'up'
+              : 'down';
           } catch {
             return 'down';
           }
@@ -77,6 +103,7 @@ export class HealthController {
         employee: result.values.employee,
         task: result.values.task,
         notification: result.values.notification,
+        report: result.values.report,
       },
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
