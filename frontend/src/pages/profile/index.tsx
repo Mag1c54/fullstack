@@ -1,5 +1,19 @@
-﻿import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Space, Tag, Typography } from 'antd'
+﻿import { useEffect, useRef, useState } from 'react'
+import {
+  Alert,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Row,
+  Space,
+  Tag,
+  Typography,
+} from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { authApi, mfaApi, oauthApi, usersApi } from '@/shared/api/endpoints'
@@ -19,10 +33,19 @@ function providerLabel(provider: string): string {
 export function ProfilePage() {
   const sessionUser = useSessionStore((s) => s.user)
   const setUser = useSessionStore((s) => s.setUser)
-  const [searchParams] = useSearchParams()
-  const oauthLinked = searchParams.get('oauthLinked')
-  const oauthError = searchParams.get('oauthError')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [oauthLinked] = useState(() => searchParams.get('oauthLinked'))
+  const [oauthError] = useState(() => searchParams.get('oauthError'))
   const [form] = Form.useForm<UpdateProfilePayload>()
+  const syncedUserIdRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!searchParams.has('oauthLinked') && !searchParams.has('oauthError')) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('oauthLinked')
+    next.delete('oauthError')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   const [mfaSetup, setMfaSetup] = useState<MfaSetupResponse | null>(null)
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null)
@@ -61,8 +84,11 @@ export function ProfilePage() {
   const user = meQuery.data ?? sessionUser
 
   useEffect(() => {
-    if (user) {
+    if (!user) return
+    const isAnotherUser = syncedUserIdRef.current !== user.id
+    if (isAnotherUser || !form.isFieldTouched('name')) {
       form.setFieldsValue({ name: user.name })
+      syncedUserIdRef.current = user.id
     }
   }, [user, form])
 
@@ -121,7 +147,9 @@ export function ProfilePage() {
 
   const accounts = oauthAccountsQuery.data ?? []
   const mfaEnabled = mfaStatusQuery.data?.enabled ?? false
-  const needsPasswordToDisable = user?.passwordSet !== false
+  const passwordSet = meQuery.data?.passwordSet ?? sessionUser?.passwordSet
+  const needsPasswordToDisable = passwordSet !== false
+  const passwordRequirementLoading = passwordSet === undefined && meQuery.isLoading
 
   return (
     <>
@@ -238,7 +266,7 @@ export function ProfilePage() {
                     }
                   />
                 )}
-                <Button danger onClick={() => setDisableOpen(true)}>
+                <Button danger loading={passwordRequirementLoading} onClick={() => setDisableOpen(true)}>
                   Disable MFA
                 </Button>
               </Space>
@@ -289,14 +317,21 @@ export function ProfilePage() {
                       <span>{account.email ?? '-'}</span>
                       <Typography.Text type="secondary">linked {formatDate(account.createdAt)}</Typography.Text>
                     </Space>
-                    <Button
-                      size="small"
-                      danger
-                      loading={unlinkMutation.isPending && unlinkMutation.variables === account.provider}
-                      onClick={() => unlinkMutation.mutate(account.provider)}
+                    <Popconfirm
+                      title={`Unlink ${providerLabel(account.provider)}?`}
+                      description="You will no longer be able to sign in with this provider."
+                      onConfirm={() => unlinkMutation.mutate(account.provider)}
+                      okText="Unlink"
+                      cancelText="Cancel"
                     >
-                      Unlink
-                    </Button>
+                      <Button
+                        size="small"
+                        danger
+                        loading={unlinkMutation.isPending && unlinkMutation.variables === account.provider}
+                      >
+                        Unlink
+                      </Button>
+                    </Popconfirm>
                   </div>
                 ))}
               </Space>
@@ -334,9 +369,14 @@ export function ProfilePage() {
         title="Disable two-factor authentication"
         open={disableOpen}
         onCancel={() => {
-          setDisableOpen(false)
-          disableForm.resetFields()
+          if (!disableMutation.isPending) {
+            setDisableOpen(false)
+            disableForm.resetFields()
+          }
         }}
+        closable={!disableMutation.isPending}
+        mask={{ closable: !disableMutation.isPending }}
+        keyboard={!disableMutation.isPending}
         footer={null}
         destroyOnHidden
       >
