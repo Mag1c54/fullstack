@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Drawer, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd'
+import { Alert, Button, Drawer, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography } from 'antd'
 import type { TableProps } from 'antd'
 import { paymentsApi } from '@/shared/api/endpoints'
 import { usePermissions } from '@/entities/session/model'
@@ -179,7 +179,9 @@ export function PaymentsPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
 
@@ -187,10 +189,24 @@ export function PaymentsPage() {
         title={detail ? `Payment ${detail.id}` : 'Payment'}
         open={detailId !== null}
         onClose={() => setDetailId(null)}
-        width={560}
+        size={560}
       >
         {detailQuery.isError ? (
-          <Typography.Text type="danger">{getErrorMessage(detailQuery.error)}</Typography.Text>
+          <Alert
+            type="error"
+            showIcon
+            message="Failed to load payment"
+            description={getErrorMessage(detailQuery.error)}
+            action={
+              <Button size="small" onClick={() => void detailQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : detailQuery.isFetching && !detail ? (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}>
+            <Spin />
+          </div>
         ) : detail ? (
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <div className="kv">
@@ -234,9 +250,13 @@ export function PaymentsPage() {
         title={refundPayment ? `Refund payment for order #${refundPayment.orderId}` : 'Refund payment'}
         open={refundPayment !== null}
         onCancel={() => {
+          if (refundMutation.isPending) return
           setRefundPayment(null)
           refundForm.resetFields()
         }}
+        closable={!refundMutation.isPending}
+        mask={{ closable: !refundMutation.isPending }}
+        keyboard={!refundMutation.isPending}
         footer={null}
         destroyOnHidden
       >
