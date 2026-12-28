@@ -72,8 +72,10 @@ src/
 - `app/providers/` — только провайдеры (QueryClient с retry/refetch настройками, AntD
   theme и `App`). Не добавлять сюда бизнес-состояние.
 - `app/router/guards.tsx` — `ProtectedRoute` (редирект на `/login` без токена),
-  `PublicOnlyRoute` (редирект на `/dashboard` с токеном) и `RoleRoute` (проверка роли,
-  иначе `AccessDenied`). `app/router/index.tsx` — lazy-страницы через `React.lazy` +
+  `PublicOnlyRoute` (редирект на `/dashboard` с токеном) и `RoleRoute` (проверка роли:
+  при нехватке роли рендерит страницу с `PageHeader` + `Card.page-card` + `AccessDenied`
+  (требуемые роли и роль пользователя) и кнопкой «Back to dashboard» вместо редиректа).
+  `app/router/index.tsx` — lazy-страницы через `React.lazy` +
   `Suspense`, маршруты и редирект `*`; admin-only `/users`, `/webhooks`, `/audit`;
   admin/manager `/employees`, `/email-campaigns`, `/sms-campaigns`, `/reports`.
 - `app/styles/index.css` — только общие классы/переменные (`page-header`, `page-card`,
@@ -86,7 +88,10 @@ src/
   refresh/logout, `NotificationBell`); не содержит логики конкретных доменов.
 - `features/` — пользовательские сценарии: модальные формы CRUD (`<domain>-form`),
   принимают `open`, `editing`, `form`, `loading`, `onCancel`, `onSubmit`; запросы и
-  мутации остаются в `pages`; `notification-bell` — badge непрочитанных + SSE-подписка
+  мутации остаются в `pages`; `order-form` дополнительно получает опции товаров
+  (`productOptions`, `productsLoading`, `productsError`, `onRetryProducts`) из
+  `pages/orders` (Select с поиском, disabled для неактивных/без остатка, без дефолтного
+  `productId`); `notification-bell` — badge непрочитанных + SSE-подписка
   (`useNotificationsStream`) с обновлением кэша `['notifications']` и unread-count.
 - `entities/` — доменные модели/сторы: `entities/session/model.ts` — Zustand `persist`
   (user + токены), helpers `setSession/clearSession/getAccessToken/getRefreshToken` и
@@ -110,14 +115,19 @@ src/
   справочники опций/статусов/цветов и правила переходов статусов заказов; `shared/config/env.ts` —
   константы окружения и ключи localStorage; `shared/types/` — типы без логики.
 - `shared/ui/` — презентационные компоненты без запросов (barrel-экспорт из `@/shared/ui`):
-  `PageHeader`, `DataTable` (Card + Table + серверная пагинация), `FilterBar`,
-  `FormModal` (Modal + Form + destroyOnHidden), `SortControls`, `JsonPreview`, `JsonDrawer`,
-  `StatusTag`, `BooleanTag`, `AccessDenied`, `StatCard`, `AuthShell`.
+  `PageHeader`, `DataTable` (Card + Table + серверная пагинация; пропсы `error`/`onRetry`
+  выводят Alert с `getErrorMessage` и кнопкой Retry над таблицей), `FilterBar`,
+  `FormModal` (Modal + Form + destroyOnHidden; при `confirmLoading` блокирует закрытие по
+  Cancel/крестику/маске/Esc и дизейблит Cancel), `SortControls`, `JsonPreview`,
+  `JsonDrawer` (`loading`, `error`, `onRetry`), `StatusTag`, `BooleanTag`, `AccessDenied`,
+  `StatCard`, `AuthShell`.
 - `shared/hooks/` — общие хуки состояния/запросов (barrel из `@/shared/hooks`):
-  `useTableState` (page/limit/sort/order + сброс страницы при смене сортировки),
+  `useTableState` (page/limit/sort/order + сброс страницы при смене сортировки и при
+  изменении `limit` через `pagination.onChange`; при том же `limit` меняется только `page`),
   `useEditorModal` (Form + open/editing/openCreate/openEdit/closeAfterSave),
-  `useDetailDrawer` (загрузка детали по id или локальная запись через `show`; race guard по
-  request id, `loading`, закрытие инвалидирует запрос),
+  `useDetailDrawer` (загрузка детали по id или локальная запись через `show`; Drawer
+  открывается сразу с `loading: true` и `detail: null`, race guard по request id, `error`,
+  `refresh()` перезапрашивает текущий id, закрытие инвалидирует запрос),
   `useApiMutation` (success/error через `App.useApp().message` + инвалидация query-ключей),
   `useDebouncedValue` (поиск с задержкой 300 мс).
 - Тесты лежат рядом с кодом: `*.spec.ts` / `*.spec.tsx` (см. раздел «Тесты»).
@@ -134,12 +144,20 @@ src/
 - Каждая страница начинается с `<PageHeader title subtitle extra />`.
 - Контент — в `<Card className="page-card">`, отступы `mb-16` / `mb-24`; списки —
   через `<DataTable>` (уже внутри Card + Table).
-- Таблицы: `rowKey="id"`, `loading`, `scrollX`, серверная пагинация через
+- Таблицы: `rowKey="id"`, `loading={query.isLoading || query.isFetching}`, `error={query.error}`,
+  `onRetry={() => void query.refetch()}`, `scrollX`, серверная пагинация через
   `useTableState()` + `<DataTable pagination={{ ...table.pagination, total }} />`,
   кнопки действий `size="small"`.
 - Формы: `Form layout="vertical"`, модалки через `<FormModal>` (`destroyOnHidden` внутри;
   AntD 6! не `destroyOnClose`), ошибки — через `useApiMutation` (внутри
-  `App.useApp().message.error(getErrorMessage(e))`).
+  `App.useApp().message.error(getErrorMessage(e))`). Любые ручные `<Modal>` при pending-мутации
+  блокируют закрытие (`onCancel` с guard, `closable/mask={{ closable: !isPending }}/keyboard={!isPending}`,
+  `cancelButtonProps={{ disabled: isPending }}`).
+- Drawer деталей: для сырого JSON — `<JsonDrawer data loading error onRetry>` из
+  `useDetailDrawer`; кастомные Drawer (orders, payments, deliveries) сами показывают
+  Spin/Alert+Retry по `loading`/`error`/`isFetching`, таблицы внутри — со `scroll={{ x }}`;
+  после мутаций, меняющих открытую запись, вызывать `detailDrawer.refresh()`, при удалении
+  открытой записи — `detailDrawer.close()`.
 - Фильтры — в `<FilterBar>` + `<SortControls>`; справочники и цвета тегов — из
   `shared/lib/dictionaries.ts`, роли — через `usePermissions()` и `AccessDenied`.
 - Для отладки API на страницах есть Drawer с сырым JSON (`<JsonDrawer>` / `<JsonPreview>`).
@@ -238,11 +256,16 @@ src/
   необходимости, сохранение сессии, редирект на `/dashboard`/`/login` с ошибкой.
 - `pages/dashboard` — `GET /`, `GET /health`, сводка счётчиков.
 - `pages/products` — v1 и v2 (переключатель `Segmented`), фильтры/сортировка/поиск, CRUD, GET по id.
-- `pages/orders` — список/фильтры, create, смена статуса, отмена, GET по id, Drawer платежей заказа.
+- `pages/orders` — список/фильтры, create (товары выбираются из `productsApi.listV1`
+  с поиском, недоступные/без остатка опции disabled), смена статуса, отмена, GET по id,
+  Drawer с позициями и платежами заказа (обновляется после мутаций платежей/статуса).
 - `pages/payments` — список/фильтры, создание платежа, mock-confirm, возврат (admin/manager).
 - `pages/users` — admin CRUD (для не-админа показывается Alert).
 - `pages/departments`, `pages/employees`, `pages/tasks` — CRUD + изображение сотрудника.
-- `pages/notifications` — список/непрочитанные/тип, read/read-all/delete, preferences; SSE badge.
+- `pages/notifications` — список/непрочитанные/тип, read/read-all/delete, preferences
+  (типы: `order.paid`, `payment.succeeded|refunded`, `task.created|updated|deleted`,
+  `employee.created|updated|deleted`, `notification.created`; ошибка загрузки — Alert+Retry,
+  переключатели недоступны до загрузки); SSE badge.
 - `pages/email-campaigns` — табы шаблоны/кампании/доставки/suppressions (admin/manager).
 - `pages/sms-campaigns` — табы шаблоны/кампании/сообщения/opt-outs (admin/manager).
 - `pages/reports` — табы jobs (создание PDF/XLSX/CSV, статус, скачивание, удаление) и schedules.
@@ -252,7 +275,9 @@ src/
 - `pages/audit` — список с фильтрами (admin).
 - `pages/profile` — `users/me`, `auth/me`, обновление профиля (backend `UpdateProfileDto`
   принимает только `name`; email/role/password меняются админом через `users/:id`),
-  MFA setup/enable/disable, привязка/отвязка OAuth-аккаунтов.
+  MFA setup/enable/disable (пароль для disable требуется только при `passwordSet !== false`),
+  привязка/отвязка OAuth-аккаунтов (Unlink через Popconfirm; `oauthLinked`/`oauthError`
+  показываются как Alert и очищаются из URL через `replace`).
 - `pages/health` — `GET /`, `GET /health`, `GET /api/v1/health/redis` с сырым JSON.
 
 ## Чек-лист при добавлении нового эндпоинта/домена
@@ -297,16 +322,26 @@ src/
   - `shared/api/notifications-stream.spec.ts` — парсинг SSE-чанков/CRLF и multi-line data,
     URL потока, reconnect/refresh при 401, повторный 401 очищает сессию, `onOpen`,
     stop через AbortController;
-  - `shared/hooks/useTableState.spec.ts` — пагинация и сброс страницы при сортировке;
+  - `shared/hooks/useTableState.spec.ts` — пагинация (смена страницы при том же `limit`),
+    сброс страницы на 1 при смене `limit` и сортировки;
   - `shared/hooks/useDebouncedValue.spec.ts` — задержка и отбрасывание устаревших значений;
   - `shared/hooks/useApiMutation.spec.tsx` — success/error сообщения, onSuccess, инвалидация;
-  - `shared/hooks/useDetailDrawer.spec.tsx` — race guard при быстром переключении id,
-    `loading` и инвалидация при закрытии;
-  - `app/router/guards.spec.tsx` — `ProtectedRoute`, `PublicOnlyRoute` и `RoleRoute`;
+  - `shared/hooks/useDetailDrawer.spec.tsx` — немедленное открытие с `loading`, race guard
+    при быстром переключении id, ошибка + `refresh()`, закрытие во время загрузки, `show`;
+  - `app/router/guards.spec.tsx` — `ProtectedRoute`, `PublicOnlyRoute` и `RoleRoute`
+    (страница Access denied вместо редиректа);
   - `shared/ui/PageHeader.spec.tsx` — заголовок/подзаголовок/extra;
   - `shared/ui/JsonPreview.spec.tsx` — форматированный JSON и ошибка backend;
+  - `shared/ui/DataTable.spec.tsx` — Alert с ошибкой и Retry над таблицей;
+  - `shared/ui/FormModal.spec.tsx` — Cancel и блокировка закрытия при `confirmLoading`;
+  - `features/order-form/index.spec.tsx` — добавление/удаление позиций с доступными
+    кнопками, пустой каталог, ошибка загрузки товаров с Retry;
   - `pages/login/index.spec.tsx` — успешный вход (сессия + редирект), ошибка входа,
-    OTP-вход c MFA challenge, forgot-password c `devCode`, отсутствие seed-подсказок;
+    OTP-вход c MFA challenge, forgot-password c `devCode`, отсутствие seed-подсказок,
+    resend OTP без кода, сброс состояния forgot/reset-модалок и предзаполнение email;
+  - `pages/register/index.spec.tsx` — валидация пароля (8..72, upper/lower/digit) и регистрация;
+  - `pages/notifications/index.spec.tsx` — типы уведомлений из backend и ошибка preferences;
+  - `pages/tasks/index.spec.tsx` — для роли без прав не запрашиваются employees и нет фильтра;
   - `pages/chat/utils.spec.ts` — merge/дедупликация сообщений по `id`, сортировка,
     инициалы, определение своих сообщений, формат typing-текста;
   - `pages/chat/index.spec.tsx` — история + live-сообщения/presence/typing, отправка через
@@ -328,7 +363,9 @@ src/
 ## Известные особенности
 
 - TypeScript 7: `baseUrl` удалён — используем только `paths` с `./src/*`.
-- AntD 6: `destroyOnClose` переименован в `destroyOnHidden`.
+- AntD 6: `destroyOnClose` переименован в `destroyOnHidden`; у Modal `maskClosable`
+  заменён на `mask={{ closable }}`, у Drawer `width` — на `size` (число или
+  `default`/`large`).
 - `erasableSyntaxOnly` включён — **нельзя использовать TS `enum`**; используем union types.
 - `verbatimModuleSyntax` — типы импортируем только через `import type`.
 - `noUnusedLocals`/`noUnusedParameters` — не оставлять неиспользуемые импорты/переменные.
