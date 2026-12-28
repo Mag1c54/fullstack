@@ -31,8 +31,12 @@ export function useTableState(initialSortBy = 'createdAt', initialLimit = 10) {
       page,
       pageSize: limit,
       onChange: (nextPage: number, nextLimit: number) => {
+        if (nextLimit !== limit) {
+          setLimit(nextLimit)
+          setPage(1)
+          return
+        }
         setPage(nextPage)
-        setLimit(nextLimit)
       },
     },
   }
