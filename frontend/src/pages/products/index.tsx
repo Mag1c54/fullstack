@@ -67,13 +67,19 @@ export function ProductsPage() {
     },
     successMessage: editor.editing ? 'Product updated' : 'Product created',
     invalidateKeys: [['products']],
-    onSuccess: editor.closeAfterSave,
+    onSuccess: (product) => {
+      editor.closeAfterSave()
+      if (detailDrawer.open && detailDrawer.detail?.id === product.id) void detailDrawer.refresh()
+    },
   })
 
   const removeMutation = useApiMutation({
     mutationFn: (id: number) => (version === 'v1' ? productsApi.removeV1(id) : productsApi.removeV2(id)),
     successMessage: 'Product deactivated',
     invalidateKeys: [['products']],
+    onSuccess: (_product, id) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === id) void detailDrawer.refresh()
+    },
   })
 
   const applyFilters = () => {
@@ -212,7 +218,9 @@ export function ProductsPage() {
       <DataTable
         columns={columns}
         dataSource={rows}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1200}
         pagination={{ ...table.pagination, total }}
       />
@@ -231,6 +239,9 @@ export function ProductsPage() {
         title={detailDrawer.detail ? `Product #${detailDrawer.detail.id}` : 'Product'}
         onClose={detailDrawer.close}
         data={detailDrawer.detail}
+        loading={detailDrawer.loading}
+        error={detailDrawer.error}
+        onRetry={() => void detailDrawer.refresh()}
       />
     </>
   )
