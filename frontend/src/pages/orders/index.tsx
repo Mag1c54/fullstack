@@ -1,13 +1,33 @@
 ﻿import { useState } from 'react'
-import { Button, DatePicker, Drawer, Input, InputNumber, Popconfirm, Select, Space, Table, Typography } from 'antd'
+import {
+  Alert,
+  Button,
+  DatePicker,
+  Drawer,
+  Input,
+  InputNumber,
+  Popconfirm,
+  Select,
+  Space,
+  Spin,
+  Table,
+  Typography,
+} from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import type { Dayjs } from 'dayjs'
-import { ordersApi, paymentsApi } from '@/shared/api/endpoints'
+import { ordersApi, paymentsApi, productsApi } from '@/shared/api/endpoints'
 import { usePermissions } from '@/entities/session/model'
 import { OrderFormModal, type OrderFormValues } from '@/features/order-form'
 import { useApiMutation, useDebouncedValue, useDetailDrawer, useEditorModal, useTableState } from '@/shared/hooks'
 import { ORDER_STATUS_OPTIONS, STATUS_COLORS } from '@/shared/lib/dictionaries'
-import { createIdempotencyKey, formatDate, formatMinorMoney, formatMoney, toDateRangeParams } from '@/shared/lib/utils'
+import {
+  createIdempotencyKey,
+  formatDate,
+  formatMinorMoney,
+  formatMoney,
+  getErrorMessage,
+  toDateRangeParams,
+} from '@/shared/lib/utils'
 import { DataTable, FilterBar, JsonPreview, PageHeader, SortControls, StatusTag } from '@/shared/ui'
 import type { OrderStatus, Payment } from '@/shared/types/api'
 import { orderColumns } from './columns'
@@ -48,6 +68,17 @@ export function OrdersPage() {
     queryFn: () => ordersApi.list(params),
   })
 
+  const productsQuery = useQuery({
+    queryKey: ['products', 'options'],
+    queryFn: () => productsApi.listV1({ page: 1, limit: 100, sortBy: 'name', order: 'asc' }),
+  })
+
+  const productOptions = (productsQuery.data?.data ?? []).map((product) => ({
+    value: product.id,
+    label: `${product.name} — ${formatMoney(product.price)} (stock: ${product.stock})${product.isActive ? '' : ' · inactive'}`,
+    disabled: !product.isActive || product.stock <= 0,
+  }))
+
   const createMutation = useApiMutation({
     mutationFn: ordersApi.create,
     successMessage: 'Order created',
@@ -59,12 +90,18 @@ export function OrdersPage() {
     mutationFn: ({ id, status }: { id: number; status: string }) => ordersApi.updateStatus(id, status),
     successMessage: 'Status updated',
     invalidateKeys: [['orders'], ['products']],
+    onSuccess: (order) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === order.id) void detailDrawer.refresh()
+    },
   })
 
   const cancelMutation = useApiMutation({
     mutationFn: ordersApi.cancel,
     successMessage: 'Order cancelled',
     invalidateKeys: [['orders'], ['products']],
+    onSuccess: (order) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === order.id) void detailDrawer.refresh()
+    },
   })
 
   const paymentsQuery = useQuery({
@@ -80,18 +117,27 @@ export function OrdersPage() {
         ? `Payment created (${payment.status})`
         : 'Payment created — continue on the payment page',
     invalidateKeys: [['payments'], ['orders']],
+    onSuccess: () => {
+      if (detailDrawer.open) void detailDrawer.refresh()
+    },
   })
 
   const confirmMockMutation = useApiMutation({
     mutationFn: paymentsApi.confirmMock,
     successMessage: 'Payment confirmed',
     invalidateKeys: [['payments'], ['orders'], ['notifications']],
+    onSuccess: () => {
+      if (detailDrawer.open) void detailDrawer.refresh()
+    },
   })
 
   const refundPaymentMutation = useApiMutation({
     mutationFn: (paymentId: string) => paymentsApi.refund(paymentId, {}, createIdempotencyKey()),
     successMessage: 'Refund created',
     invalidateKeys: [['payments']],
+    onSuccess: () => {
+      if (detailDrawer.open) void detailDrawer.refresh()
+    },
   })
 
   const resetFilters = () => {
@@ -115,7 +161,7 @@ export function OrdersPage() {
         title="Orders"
         subtitle="Ownership rules, status transitions and transactional stock changes."
         extra={
-          <Button type="primary" onClick={() => editor.openCreate({ items: [{ productId: 1, quantity: 1 }] })}>
+          <Button type="primary" onClick={() => editor.openCreate({ items: [{ quantity: 1 }] })}>
             Create order
           </Button>
         }
@@ -175,7 +221,9 @@ export function OrdersPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1100}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -183,6 +231,10 @@ export function OrdersPage() {
       <OrderFormModal
         open={editor.open}
         form={editor.form}
+        productOptions={productOptions}
+        productsLoading={productsQuery.isLoading}
+        productsError={productsQuery.error}
+        onRetryProducts={() => void productsQuery.refetch()}
         loading={createMutation.isPending}
         onCancel={editor.close}
         onSubmit={(values) => createMutation.mutate(values)}
@@ -192,9 +244,25 @@ export function OrdersPage() {
         title={detail ? `Order #${detail.id}` : 'Order'}
         open={detailDrawer.open}
         onClose={detailDrawer.close}
-        width={680}
+        size={680}
       >
-        {detail && (
+        {detailDrawer.loading && !detail ? (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}>
+            <Spin />
+          </div>
+        ) : detailDrawer.error ? (
+          <Alert
+            type="error"
+            showIcon
+            message="Failed to load order"
+            description={detailDrawer.error}
+            action={
+              <Button size="small" onClick={() => void detailDrawer.refresh()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : detail ? (
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <div className="kv">
               <span className="k">Order number</span>
@@ -218,6 +286,7 @@ export function OrdersPage() {
               rowKey="id"
               size="small"
               pagination={false}
+              scroll={{ x: 520 }}
               dataSource={detail.items}
               columns={[
                 {
@@ -247,11 +316,26 @@ export function OrdersPage() {
                   </Button>
                 )}
               </Space>
+              {paymentsQuery.isError && (
+                <Alert
+                  type="error"
+                  showIcon
+                  style={{ marginBottom: 8 }}
+                  message="Failed to load payments"
+                  description={getErrorMessage(paymentsQuery.error)}
+                  action={
+                    <Button size="small" onClick={() => void paymentsQuery.refetch()}>
+                      Retry
+                    </Button>
+                  }
+                />
+              )}
               <Table<Payment>
                 rowKey="id"
                 size="small"
                 pagination={false}
-                loading={paymentsQuery.isLoading}
+                scroll={{ x: 640 }}
+                loading={paymentsQuery.isLoading || paymentsQuery.isFetching}
                 dataSource={paymentsQuery.data?.data ?? []}
                 locale={{ emptyText: 'No payments yet' }}
                 columns={[
@@ -313,7 +397,7 @@ export function OrdersPage() {
             </div>
             <JsonPreview value={detail} />
           </Space>
-        )}
+        ) : null}
       </Drawer>
     </>
   )
