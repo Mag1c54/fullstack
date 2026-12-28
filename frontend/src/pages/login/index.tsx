@@ -136,6 +136,37 @@ export function LoginPage() {
     },
   })
 
+  const openForgotModal = () => {
+    setDevCode(null)
+    forgotForm.resetFields()
+    const email = form.getFieldValue('email')
+    if (email) forgotForm.setFieldsValue({ email })
+    setForgotOpen(true)
+  }
+
+  const closeForgotModal = () => {
+    if (forgotMutation.isPending) return
+    setForgotOpen(false)
+    setDevCode(null)
+    forgotForm.resetFields()
+    resetForm.resetFields()
+  }
+
+  const openResetFromForgot = () => {
+    const email = forgotForm.getFieldValue('email') || form.getFieldValue('email')
+    setForgotOpen(false)
+    setDevCode(null)
+    forgotForm.resetFields()
+    if (email) resetForm.setFieldsValue({ email })
+    setResetOpen(true)
+  }
+
+  const closeResetModal = () => {
+    if (resetMutation.isPending) return
+    setResetOpen(false)
+    resetForm.resetFields()
+  }
+
   const openOtpModal = () => {
     otpForm.resetFields()
     otpForm.setFieldsValue({ channel: 'email', email: form.getFieldValue('email') ?? '' })
@@ -145,7 +176,10 @@ export function LoginPage() {
     setOtpOpen(true)
   }
 
+  const otpPending = otpRequestMutation.isPending || otpVerifyMutation.isPending
+
   const closeOtpModal = () => {
+    if (otpPending) return
     setOtpOpen(false)
     otpForm.resetFields()
   }
@@ -158,6 +192,15 @@ export function LoginPage() {
 
   const requestOtp = (values: OtpForm) => {
     otpRequestMutation.mutate(buildOtpPayload(values))
+  }
+
+  const resendOtp = () => {
+    void otpForm
+      .validateFields(['channel', 'email'])
+      .then(() => {
+        requestOtp(otpForm.getFieldsValue(true) as OtpForm)
+      })
+      .catch(() => undefined)
   }
 
   const verifyOtp = (values: OtpForm) => {
@@ -195,7 +238,7 @@ export function LoginPage() {
           <Button type="link" size="small" onClick={openOtpModal} style={{ padding: 0 }}>
             Sign in with one-time code
           </Button>
-          <Button type="link" size="small" onClick={() => setForgotOpen(true)} style={{ padding: 0 }}>
+          <Button type="link" size="small" onClick={openForgotModal} style={{ padding: 0 }}>
             Forgot password?
           </Button>
         </div>
@@ -230,9 +273,13 @@ export function LoginPage() {
         title="Two-factor authentication"
         open={mfaChallenge !== null}
         onCancel={() => {
+          if (mfaMutation.isPending) return
           setMfaChallenge(null)
           mfaForm.resetFields()
         }}
+        closable={!mfaMutation.isPending}
+        mask={{ closable: !mfaMutation.isPending }}
+        keyboard={!mfaMutation.isPending}
         footer={null}
         destroyOnHidden
       >
@@ -257,7 +304,16 @@ export function LoginPage() {
         </Form>
       </Modal>
 
-      <Modal title="Sign in with one-time code" open={otpOpen} onCancel={closeOtpModal} footer={null} destroyOnHidden>
+      <Modal
+        title="Sign in with one-time code"
+        open={otpOpen}
+        onCancel={closeOtpModal}
+        closable={!otpPending}
+        mask={{ closable: !otpPending }}
+        keyboard={!otpPending}
+        footer={null}
+        destroyOnHidden
+      >
         <Form<OtpForm>
           form={otpForm}
           name="loginOtpForm"
@@ -302,12 +358,7 @@ export function LoginPage() {
                 <Button type="primary" htmlType="submit" block loading={otpVerifyMutation.isPending}>
                   Verify code
                 </Button>
-                <Button
-                  type="link"
-                  block
-                  loading={otpRequestMutation.isPending}
-                  onClick={() => void otpForm.validateFields().then(requestOtp)}
-                >
+                <Button type="link" block loading={otpRequestMutation.isPending} onClick={resendOtp}>
                   Resend code
                 </Button>
               </>
@@ -319,7 +370,10 @@ export function LoginPage() {
       <Modal
         title="Forgot password"
         open={forgotOpen}
-        onCancel={() => setForgotOpen(false)}
+        onCancel={closeForgotModal}
+        closable={!forgotMutation.isPending}
+        mask={{ closable: !forgotMutation.isPending }}
+        keyboard={!forgotMutation.isPending}
         footer={null}
         destroyOnHidden
       >
@@ -336,19 +390,21 @@ export function LoginPage() {
             Dev code: <Typography.Text code>{devCode}</Typography.Text>
           </Typography.Paragraph>
         )}
-        <Button
-          type="link"
-          onClick={() => {
-            setForgotOpen(false)
-            setResetOpen(true)
-          }}
-          style={{ paddingLeft: 0, marginTop: 8 }}
-        >
+        <Button type="link" onClick={openResetFromForgot} style={{ paddingLeft: 0, marginTop: 8 }}>
           I already have a code
         </Button>
       </Modal>
 
-      <Modal title="Reset password" open={resetOpen} onCancel={() => setResetOpen(false)} footer={null} destroyOnHidden>
+      <Modal
+        title="Reset password"
+        open={resetOpen}
+        onCancel={closeResetModal}
+        closable={!resetMutation.isPending}
+        mask={{ closable: !resetMutation.isPending }}
+        keyboard={!resetMutation.isPending}
+        footer={null}
+        destroyOnHidden
+      >
         <Form form={resetForm} name="resetPasswordForm" layout="vertical" onFinish={(v) => resetMutation.mutate(v)}>
           <Form.Item name="email" label="Email" rules={[{ required: true }, { type: 'email' }]}>
             <Input />

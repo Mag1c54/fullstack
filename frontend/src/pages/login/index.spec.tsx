@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App as AntApp } from 'antd'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -73,6 +73,12 @@ function renderLoginPage() {
 async function fillCredentials(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Email'), 'admin@example.com')
   await user.type(screen.getByLabelText('Password'), 'Admin123!')
+}
+
+function dialogByTitle(title: string): HTMLElement {
+  const dialog = screen.getAllByRole('dialog').find((element) => element.textContent?.includes(title))
+  if (!dialog) throw new Error(`Dialog "${title}" not found`)
+  return dialog
 }
 
 describe('LoginPage', () => {
@@ -221,5 +227,65 @@ describe('LoginPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'I already have a code' }))
     expect(await screen.findByLabelText('Reset code')).toHaveValue('111222')
+  })
+
+  it('resends the login OTP without requiring the verification code', async () => {
+    mockedOtpRequest.mockResolvedValue({ message: 'Verification code sent.', devCode: '654321' })
+    const user = userEvent.setup()
+
+    renderLoginPage()
+    await user.type(screen.getByLabelText('Email'), 'admin@example.com')
+    await user.click(screen.getByRole('button', { name: 'Sign in with one-time code' }))
+    await user.click(await screen.findByRole('button', { name: 'Send code' }))
+    await waitFor(() => expect(mockedOtpRequest).toHaveBeenCalledTimes(1))
+
+    await user.click(await screen.findByRole('button', { name: 'Resend code' }))
+    await waitFor(() => expect(mockedOtpRequest).toHaveBeenCalledTimes(2))
+    expect(mockedOtpRequest.mock.calls[1]?.[0]).toEqual({
+      channel: 'email',
+      purpose: 'login',
+      email: 'admin@example.com',
+    })
+  })
+
+  it('prefills the forgot-password email from the login form and clears state when closed', async () => {
+    mockedForgotPassword.mockResolvedValue({
+      message: 'If the account exists, a reset code has been generated.',
+      devCode: '111222',
+    })
+    const user = userEvent.setup()
+
+    renderLoginPage()
+    await user.type(screen.getByLabelText('Email'), 'admin@example.com')
+    await user.click(screen.getByRole('button', { name: 'Forgot password?' }))
+
+    const forgotDialog = dialogByTitle('Forgot password')
+    expect(within(forgotDialog).getByPlaceholderText('user@example.com')).toHaveValue('admin@example.com')
+    await user.click(within(forgotDialog).getByRole('button', { name: 'Send reset code' }))
+    expect(await within(forgotDialog).findByText('111222')).toBeInTheDocument()
+
+    await user.click(within(forgotDialog).getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'Forgot password?' }))
+
+    const reopenedDialog = dialogByTitle('Forgot password')
+    expect(within(reopenedDialog).getByPlaceholderText('user@example.com')).toHaveValue('admin@example.com')
+    expect(within(reopenedDialog).queryByText('111222')).not.toBeInTheDocument()
+  })
+
+  it('resets the reset-password form after closing the modal', async () => {
+    const user = userEvent.setup()
+
+    renderLoginPage()
+    await user.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    const forgotDialog = dialogByTitle('Forgot password')
+    await user.click(within(forgotDialog).getByRole('button', { name: 'I already have a code' }))
+
+    const resetDialog = dialogByTitle('Reset password')
+    await user.type(within(resetDialog).getByLabelText('Reset code'), '999999')
+    await user.click(within(resetDialog).getByRole('button', { name: 'Close' }))
+
+    await user.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    await user.click(within(dialogByTitle('Forgot password')).getByRole('button', { name: 'I already have a code' }))
+    expect(within(dialogByTitle('Reset password')).getByLabelText('Reset code')).toHaveValue('')
   })
 })
