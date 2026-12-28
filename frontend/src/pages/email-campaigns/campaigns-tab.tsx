@@ -1,12 +1,26 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, DatePicker, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag } from 'antd'
+import {
+  Alert,
+  Button,
+  DatePicker,
+  Drawer,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Switch,
+  Table,
+  Tag,
+} from 'antd'
 import type { TableProps } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { emailApi } from '@/shared/api/endpoints'
 import { useApiMutation, useEditorModal, useTableState } from '@/shared/hooks'
 import { STATUS_COLORS, USER_ROLE_OPTIONS } from '@/shared/lib/dictionaries'
-import { formatDate } from '@/shared/lib/utils'
+import { formatDate, getErrorMessage } from '@/shared/lib/utils'
 import { DataTable, FilterBar, FormModal, StatusTag } from '@/shared/ui'
 import type { CreateEmailCampaignPayload, EmailCampaign, EmailDelivery } from '@/shared/types/api'
 
@@ -221,7 +235,9 @@ export function CampaignsTab() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1400}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -277,9 +293,13 @@ export function CampaignsTab() {
         title={testCampaign ? `Send test email: ${testCampaign.name}` : 'Send test email'}
         open={testCampaign !== null}
         onCancel={() => {
+          if (testMutation.isPending) return
           setTestCampaign(null)
           testForm.resetFields()
         }}
+        closable={!testMutation.isPending}
+        mask={{ closable: !testMutation.isPending }}
+        keyboard={!testMutation.isPending}
         footer={null}
         destroyOnHidden
       >
@@ -304,15 +324,30 @@ export function CampaignsTab() {
         title={deliveriesCampaign ? `Deliveries: ${deliveriesCampaign.name}` : 'Deliveries'}
         open={deliveriesCampaign !== null}
         onClose={() => setDeliveriesCampaign(null)}
-        width={760}
+        size={760}
       >
+        {deliveriesQuery.isError && (
+          <Alert
+            type="error"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="Failed to load deliveries"
+            description={getErrorMessage(deliveriesQuery.error)}
+            action={
+              <Button size="small" onClick={() => void deliveriesQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        )}
         <Table<EmailDelivery>
           rowKey="id"
           size="small"
           pagination={false}
-          loading={deliveriesQuery.isLoading}
+          loading={deliveriesQuery.isLoading || deliveriesQuery.isFetching}
           dataSource={deliveriesQuery.data?.data ?? []}
           columns={deliveryColumns}
+          scroll={{ x: 560 }}
         />
       </Drawer>
     </>

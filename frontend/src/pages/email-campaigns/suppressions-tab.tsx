@@ -106,7 +106,9 @@ export function SuppressionsTab() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
     </>
