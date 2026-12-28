@@ -31,6 +31,7 @@ export function TasksPage() {
   const employeesQuery = useQuery({
     queryKey: ['employees', 'options'],
     queryFn: () => employeesApi.list({ page: 1, limit: 100 }),
+    enabled: canWrite,
   })
 
   const params = {
@@ -53,13 +54,19 @@ export function TasksPage() {
       editor.editing ? tasksApi.update(editor.editing.id, values) : tasksApi.create(values),
     successMessage: editor.editing ? 'Task updated' : 'Task created',
     invalidateKeys: [['tasks']],
-    onSuccess: editor.closeAfterSave,
+    onSuccess: (task) => {
+      editor.closeAfterSave()
+      if (detailDrawer.open && detailDrawer.detail?.id === task.id) void detailDrawer.refresh()
+    },
   })
 
   const removeMutation = useApiMutation({
     mutationFn: tasksApi.remove,
     successMessage: 'Task deleted',
     invalidateKeys: [['tasks']],
+    onSuccess: (_data, id) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === id) detailDrawer.close()
+    },
   })
 
   const employeeOptions = (employeesQuery.data?.items ?? []).map((e) => ({
@@ -124,17 +131,22 @@ export function TasksPage() {
           }}
           style={{ width: 150 }}
         />
-        <Select
-          placeholder="Assignee"
-          allowClear
-          options={employeeOptions}
-          value={employeeFilter}
-          onChange={(v) => {
-            setEmployeeFilter(v)
-            table.resetPage()
-          }}
-          style={{ width: 200 }}
-        />
+        {canWrite && (
+          <Select
+            placeholder="Assignee"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            loading={employeesQuery.isLoading}
+            options={employeeOptions}
+            value={employeeFilter}
+            onChange={(v) => {
+              setEmployeeFilter(v)
+              table.resetPage()
+            }}
+            style={{ width: 200 }}
+          />
+        )}
         <SortControls
           options={sortOptions}
           sortBy={table.sortBy}
@@ -148,7 +160,9 @@ export function TasksPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.items ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1100}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -168,6 +182,9 @@ export function TasksPage() {
         title={detailDrawer.detail ? `Task #${detailDrawer.detail.id}` : 'Task'}
         onClose={detailDrawer.close}
         data={detailDrawer.detail}
+        loading={detailDrawer.loading}
+        error={detailDrawer.error}
+        onRetry={() => void detailDrawer.refresh()}
         width={500}
       />
     </>
