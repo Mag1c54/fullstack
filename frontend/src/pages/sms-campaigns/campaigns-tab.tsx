@@ -1,12 +1,26 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, DatePicker, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag } from 'antd'
+import {
+  Alert,
+  Button,
+  DatePicker,
+  Drawer,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Switch,
+  Table,
+  Tag,
+} from 'antd'
 import type { TableProps } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { smsApi } from '@/shared/api/endpoints'
 import { useApiMutation, useEditorModal, useTableState } from '@/shared/hooks'
 import { STATUS_COLORS, USER_ROLE_OPTIONS } from '@/shared/lib/dictionaries'
-import { formatDate } from '@/shared/lib/utils'
+import { formatDate, getErrorMessage } from '@/shared/lib/utils'
 import { DataTable, FilterBar, FormModal, StatusTag } from '@/shared/ui'
 import type { CreateSmsCampaignPayload, SmsCampaign, SmsMessage } from '@/shared/types/api'
 
@@ -217,7 +231,9 @@ export function CampaignsTab() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1400}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -273,9 +289,13 @@ export function CampaignsTab() {
         title={testCampaign ? `Send test SMS: ${testCampaign.name}` : 'Send test SMS'}
         open={testCampaign !== null}
         onCancel={() => {
+          if (testMutation.isPending) return
           setTestCampaign(null)
           testForm.resetFields()
         }}
+        closable={!testMutation.isPending}
+        mask={{ closable: !testMutation.isPending }}
+        keyboard={!testMutation.isPending}
         footer={null}
         destroyOnHidden
       >
@@ -300,15 +320,30 @@ export function CampaignsTab() {
         title={messagesCampaign ? `Messages: ${messagesCampaign.name}` : 'Messages'}
         open={messagesCampaign !== null}
         onClose={() => setMessagesCampaign(null)}
-        width={820}
+        size={820}
       >
+        {messagesQuery.isError && (
+          <Alert
+            type="error"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="Failed to load messages"
+            description={getErrorMessage(messagesQuery.error)}
+            action={
+              <Button size="small" onClick={() => void messagesQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        )}
         <Table<SmsMessage>
           rowKey="id"
           size="small"
           pagination={false}
-          loading={messagesQuery.isLoading}
+          loading={messagesQuery.isLoading || messagesQuery.isFetching}
           dataSource={messagesQuery.data?.data ?? []}
           columns={messageColumns}
+          scroll={{ x: 760 }}
         />
       </Drawer>
     </>
