@@ -261,7 +261,9 @@ export function JobsTab() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1200}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -270,11 +272,16 @@ export function JobsTab() {
         title="Generate report"
         open={createOpen}
         onCancel={() => {
+          if (createMutation.isPending) return
           setCreateOpen(false)
           form.resetFields()
         }}
         onOk={() => form.submit()}
         confirmLoading={createMutation.isPending}
+        closable={!createMutation.isPending}
+        mask={{ closable: !createMutation.isPending }}
+        keyboard={!createMutation.isPending}
+        cancelButtonProps={{ disabled: createMutation.isPending }}
         destroyOnHidden
         width={640}
       >
