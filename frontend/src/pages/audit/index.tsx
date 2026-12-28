@@ -151,7 +151,9 @@ export function AuditPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1100}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -161,6 +163,8 @@ export function AuditPage() {
         title={detailDrawer.detail ? `Audit log #${detailDrawer.detail.id}` : 'Audit log'}
         onClose={detailDrawer.close}
         data={detailDrawer.detail}
+        loading={detailDrawer.loading}
+        error={detailDrawer.error}
       />
     </>
   )

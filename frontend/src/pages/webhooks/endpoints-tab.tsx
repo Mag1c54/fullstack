@@ -174,7 +174,9 @@ export function EndpointsTab() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1300}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />

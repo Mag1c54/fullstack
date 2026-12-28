@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Drawer, Select, Space, Table, Typography } from 'antd'
+import { Alert, Button, Drawer, Select, Space, Spin, Table, Typography } from 'antd'
 import type { TableProps } from 'antd'
 import { webhooksApi } from '@/shared/api/endpoints'
 import { useApiMutation, useTableState } from '@/shared/hooks'
 import { STATUS_COLORS, WEBHOOK_DELIVERY_STATUS_OPTIONS } from '@/shared/lib/dictionaries'
-import { formatDate } from '@/shared/lib/utils'
+import { formatDate, getErrorMessage } from '@/shared/lib/utils'
 import { DataTable, FilterBar, JsonPreview, StatusTag } from '@/shared/ui'
 import type { WebhookDelivery, WebhookDeliveryAttempt, WebhookDeliveryStatus } from '@/shared/types/api'
 
@@ -155,7 +155,9 @@ export function DeliveriesTab() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1100}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -164,48 +166,66 @@ export function DeliveriesTab() {
         title={detail ? `Delivery ${detail.id}` : 'Delivery'}
         open={detailId !== null}
         onClose={() => setDetailId(null)}
-        width={720}
+        size={720}
       >
-        {detail && (
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <div className="kv">
-              <span className="k">Event</span>
-              <span>{detail.eventType}</span>
-              <span className="k">Event ID</span>
-              <span>{detail.eventId}</span>
-              <span className="k">Status</span>
-              <span>
-                <StatusTag value={detail.status} colors={STATUS_COLORS.webhook} />
-              </span>
-              <span className="k">Attempts</span>
-              <span>{detail.attempts}</span>
-              <span className="k">Last status code</span>
-              <span>{detail.lastStatusCode ?? '-'}</span>
-              <span className="k">Last error</span>
-              <span>{detail.lastError ?? '-'}</span>
-              <span className="k">Response snippet</span>
-              <span>{detail.lastResponseSnippet ?? '-'}</span>
-              <span className="k">Delivered at</span>
-              <span>{detail.deliveredAt ? formatDate(detail.deliveredAt) : '-'}</span>
-              <span className="k">Next attempt</span>
-              <span>{detail.nextAttemptAt ? formatDate(detail.nextAttemptAt) : '-'}</span>
-            </div>
-            <div>
-              <Typography.Text strong>Attempt history</Typography.Text>
-              <Table<WebhookDeliveryAttempt>
-                rowKey="id"
-                size="small"
-                style={{ marginTop: 8 }}
-                pagination={false}
-                dataSource={detail.attemptHistory}
-                columns={attemptColumns}
-              />
-            </div>
-            <div>
-              <Typography.Text strong>Payload</Typography.Text>
-              <JsonPreview value={detail.payload} />
-            </div>
-          </Space>
+        {detailQuery.isFetching && !detail ? (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}>
+            <Spin />
+          </div>
+        ) : detailQuery.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            message="Failed to load delivery"
+            description={getErrorMessage(detailQuery.error)}
+            action={
+              <Button size="small" onClick={() => void detailQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : (
+          detail && (
+            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+              <div className="kv">
+                <span className="k">Event</span>
+                <span>{detail.eventType}</span>
+                <span className="k">Event ID</span>
+                <span>{detail.eventId}</span>
+                <span className="k">Status</span>
+                <span>
+                  <StatusTag value={detail.status} colors={STATUS_COLORS.webhook} />
+                </span>
+                <span className="k">Attempts</span>
+                <span>{detail.attempts}</span>
+                <span className="k">Last status code</span>
+                <span>{detail.lastStatusCode ?? '-'}</span>
+                <span className="k">Last error</span>
+                <span>{detail.lastError ?? '-'}</span>
+                <span className="k">Response snippet</span>
+                <span>{detail.lastResponseSnippet ?? '-'}</span>
+                <span className="k">Delivered at</span>
+                <span>{detail.deliveredAt ? formatDate(detail.deliveredAt) : '-'}</span>
+                <span className="k">Next attempt</span>
+                <span>{detail.nextAttemptAt ? formatDate(detail.nextAttemptAt) : '-'}</span>
+              </div>
+              <div>
+                <Typography.Text strong>Attempt history</Typography.Text>
+                <Table<WebhookDeliveryAttempt>
+                  rowKey="id"
+                  size="small"
+                  style={{ marginTop: 8 }}
+                  pagination={false}
+                  dataSource={detail.attemptHistory}
+                  columns={attemptColumns}
+                />
+              </div>
+              <div>
+                <Typography.Text strong>Payload</Typography.Text>
+                <JsonPreview value={detail.payload} />
+              </div>
+            </Space>
+          )
         )}
       </Drawer>
     </>
