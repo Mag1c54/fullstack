@@ -44,13 +44,19 @@ export function DepartmentsPage() {
       editor.editing ? departmentsApi.update(editor.editing.id, values) : departmentsApi.create(values),
     successMessage: editor.editing ? 'Department updated' : 'Department created',
     invalidateKeys: [['departments']],
-    onSuccess: editor.closeAfterSave,
+    onSuccess: (department) => {
+      editor.closeAfterSave()
+      if (detailDrawer.open && detailDrawer.detail?.id === department.id) void detailDrawer.refresh()
+    },
   })
 
   const removeMutation = useApiMutation({
     mutationFn: departmentsApi.remove,
     successMessage: 'Department deactivated',
     invalidateKeys: [['departments']],
+    onSuccess: (_department, id) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === id) detailDrawer.close()
+    },
   })
 
   const resetFilters = () => {
@@ -121,7 +127,9 @@ export function DepartmentsPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.items ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={900}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -140,6 +148,9 @@ export function DepartmentsPage() {
         title={detailDrawer.detail ? `Department #${detailDrawer.detail.id}` : 'Department'}
         onClose={detailDrawer.close}
         data={detailDrawer.detail}
+        loading={detailDrawer.loading}
+        error={detailDrawer.error}
+        onRetry={() => void detailDrawer.refresh()}
         width={480}
       />
     </>

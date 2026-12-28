@@ -66,13 +66,19 @@ export function UsersPage() {
     },
     successMessage: editor.editing ? 'User updated' : 'User created',
     invalidateKeys: [['users']],
-    onSuccess: editor.closeAfterSave,
+    onSuccess: (user) => {
+      editor.closeAfterSave()
+      if (detailDrawer.open && detailDrawer.detail?.id === user.id) void detailDrawer.refresh()
+    },
   })
 
   const removeMutation = useApiMutation({
     mutationFn: usersApi.remove,
     successMessage: 'User deactivated',
     invalidateKeys: [['users']],
+    onSuccess: (_user, id) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === id) detailDrawer.close()
+    },
   })
 
   const resetFilters = () => {
@@ -163,7 +169,9 @@ export function UsersPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1000}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -182,6 +190,9 @@ export function UsersPage() {
         title={detailDrawer.detail ? `User #${detailDrawer.detail.id}` : 'User'}
         onClose={detailDrawer.close}
         data={detailDrawer.detail}
+        loading={detailDrawer.loading}
+        error={detailDrawer.error}
+        onRetry={() => void detailDrawer.refresh()}
         width={480}
       />
     </>

@@ -58,25 +58,37 @@ export function EmployeesPage() {
       editor.editing ? employeesApi.update(editor.editing.id, values) : employeesApi.create(values),
     successMessage: editor.editing ? 'Employee updated' : 'Employee created',
     invalidateKeys: [['employees']],
-    onSuccess: editor.closeAfterSave,
+    onSuccess: (employee) => {
+      editor.closeAfterSave()
+      if (detailDrawer.open && detailDrawer.detail?.id === employee.id) void detailDrawer.refresh()
+    },
   })
 
   const removeMutation = useApiMutation({
     mutationFn: employeesApi.remove,
     successMessage: 'Employee deleted',
     invalidateKeys: [['employees']],
+    onSuccess: (_data, id) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === id) detailDrawer.close()
+    },
   })
 
   const imageMutation = useApiMutation({
     mutationFn: ({ id, file }: { id: number; file: File }) => employeesApi.uploadImage(id, file),
     successMessage: 'Image uploaded',
     invalidateKeys: [['employees']],
+    onSuccess: (_data, variables) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === variables.id) void detailDrawer.refresh()
+    },
   })
 
   const deleteImageMutation = useApiMutation({
     mutationFn: employeesApi.deleteImage,
     successMessage: 'Image removed',
     invalidateKeys: [['employees']],
+    onSuccess: (_data, id) => {
+      if (detailDrawer.open && detailDrawer.detail?.id === id) void detailDrawer.refresh()
+    },
   })
 
   const uploadRequest =
@@ -193,7 +205,9 @@ export function EmployeesPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.items ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={1300}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -213,6 +227,9 @@ export function EmployeesPage() {
         title={detailDrawer.detail ? `Employee #${detailDrawer.detail.id}` : 'Employee'}
         onClose={detailDrawer.close}
         data={detailDrawer.detail}
+        loading={detailDrawer.loading}
+        error={detailDrawer.error}
+        onRetry={() => void detailDrawer.refresh()}
         width={520}
       />
     </>
