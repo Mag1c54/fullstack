@@ -90,7 +90,7 @@ describe('route guards', () => {
     expect(screen.getByText('Login screen')).toBeInTheDocument()
   })
 
-  it('redirects users without the required role away from role-guarded routes', () => {
+  it('shows access denied instead of redirecting users without the required role', () => {
     login('manager')
 
     render(
@@ -104,8 +104,11 @@ describe('route guards', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Dashboard')).toBeInTheDocument()
+    expect(screen.getByText('Access denied')).toBeInTheDocument()
+    expect(screen.getByText('Admin role required')).toBeInTheDocument()
+    expect(screen.getByText('Required roles: admin. Your role: manager.')).toBeInTheDocument()
     expect(screen.queryByText('Users admin page')).not.toBeInTheDocument()
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument()
   })
 
   it('renders role-guarded routes for allowed roles', () => {
