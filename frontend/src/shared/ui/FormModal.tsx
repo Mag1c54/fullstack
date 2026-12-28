@@ -27,9 +27,15 @@ export function FormModal<T extends object>({
     <Modal
       title={title}
       open={open}
-      onCancel={onCancel}
+      onCancel={() => {
+        if (!confirmLoading) onCancel()
+      }}
       onOk={() => form.submit()}
       confirmLoading={confirmLoading}
+      closable={!confirmLoading}
+      mask={{ closable: !confirmLoading }}
+      keyboard={!confirmLoading}
+      cancelButtonProps={{ disabled: confirmLoading }}
       destroyOnHidden
       width={width}
     >
