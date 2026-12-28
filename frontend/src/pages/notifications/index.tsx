@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { CheckOutlined, DeleteOutlined } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Card, Popconfirm, Segmented, Space, Switch, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Popconfirm, Segmented, Space, Switch, Table, Tag, Typography } from 'antd'
 import type { TableProps } from 'antd'
 import { notificationsApi } from '@/shared/api/endpoints'
 import { useApiMutation, useTableState } from '@/shared/hooks'
-import { formatDate } from '@/shared/lib/utils'
+import { formatDate, getErrorMessage } from '@/shared/lib/utils'
 import { DataTable, PageHeader } from '@/shared/ui'
 import type { NotificationItem } from '@/shared/types/api'
 
@@ -16,8 +16,11 @@ const PREFERENCE_TYPES = [
   'payment.succeeded',
   'payment.refunded',
   'task.created',
-  'task.assigned',
+  'task.updated',
+  'task.deleted',
   'employee.created',
+  'employee.updated',
+  'employee.deleted',
   'notification.created',
 ]
 
@@ -73,6 +76,8 @@ export function NotificationsPage() {
 
   const isEnabled = (type: string, channel: string) =>
     preferencesQuery.data?.find((item) => item.type === type && item.channel === channel)?.enabled ?? true
+
+  const preferencesReady = preferencesQuery.isSuccess && preferencesQuery.data !== undefined
 
   const columns: TableProps<NotificationItem>['columns'] = [
     {
@@ -139,7 +144,8 @@ export function NotificationsPage() {
       render: (_: unknown, record: { type: string }) => (
         <Switch
           size="small"
-          checked={isEnabled(record.type, channel)}
+          checked={preferencesReady ? isEnabled(record.type, channel) : false}
+          disabled={!preferencesReady}
           loading={
             preferencesMutation.isPending &&
             preferencesMutation.variables?.[0]?.type === record.type &&
@@ -180,7 +186,9 @@ export function NotificationsPage() {
       <DataTable
         columns={columns}
         dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading}
+        loading={listQuery.isLoading || listQuery.isFetching}
+        error={listQuery.error}
+        onRetry={() => void listQuery.refetch()}
         scrollX={900}
         pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
       />
@@ -194,13 +202,27 @@ export function NotificationsPage() {
         <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
           Defaults to enabled when no preference was saved yet. Toggle to PATCH /api/v1/notifications/preferences.
         </Typography.Paragraph>
-        <Table<{ type: string }>
-          rowKey="type"
-          size="small"
-          pagination={false}
-          dataSource={PREFERENCE_TYPES.map((type) => ({ type }))}
-          columns={preferenceColumns}
-        />
+        {preferencesQuery.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            message="Failed to load channel preferences"
+            description={getErrorMessage(preferencesQuery.error)}
+            action={
+              <Button size="small" onClick={() => void preferencesQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : (
+          <Table<{ type: string }>
+            rowKey="type"
+            size="small"
+            pagination={false}
+            dataSource={PREFERENCE_TYPES.map((type) => ({ type }))}
+            columns={preferenceColumns}
+          />
+        )}
       </Card>
     </>
   )
