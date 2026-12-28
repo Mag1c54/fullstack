@@ -30,7 +30,13 @@ export function RegisterPage() {
         <Form.Item
           name="password"
           label="Password"
-          rules={[{ required: true, min: 8, message: 'Min 8 chars, upper/lower/digit' }]}
+          rules={[
+            { required: true, message: 'Enter a password' },
+            {
+              pattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,72}$/,
+              message: 'Min 8 chars with uppercase, lowercase and a digit',
+            },
+          ]}
           extra="Must contain uppercase, lowercase and a digit."
         >
           <Input.Password placeholder="StrongPass1" autoComplete="new-password" />
