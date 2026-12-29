@@ -42,7 +42,7 @@ src/
     router/   # lazy routes + ProtectedRoute / PublicOnlyRoute / RoleRoute
     styles/
   pages/      # страницы-маршруты. Только композиция: фильтры + таблица + модалки/дроверы
-              # рядом с index.tsx могут лежать columns.tsx (описание колонок таблицы)
+              # логика страниц/табов — в use-*.ts(x), колонки — в columns.tsx
   widgets/    # крупные блоки. Сейчас: app-layout (Sider + Header + Content + NotificationBell)
   features/   # пользовательские сценарии: CRUD-модалки (product/order/user/employee/task/department-form),
               # notification-bell (SSE-подписка + badge непрочитанных)
@@ -56,11 +56,14 @@ src/
     config/   # env.ts
     lib/      # utils.ts (formatMoney, formatMinorMoney, createIdempotencyKey, formatDate,
               # getErrorMessage, toDateRangeParams), dictionaries.ts (опции, статусы, цвета, переходы,
-              # REPORT_MANAGER_TYPES), oauth.ts (OAUTH_ERROR_MESSAGES, describeOAuthError)
+              # REPORT_MANAGER_TYPES), oauth.ts (OAUTH_ERROR_MESSAGES, describeOAuthError),
+              # list.ts (normalizeList + адаптеры v1/v2/raw для list-ответов)
     types/    # index.ts (доменные типы: User.phone/passwordSet), api.ts (DTO и response-типы)
-    ui/       # UI-примитивы: PageHeader, DataTable, FilterBar, FormModal, SortControls,
-              # JsonPreview, JsonDrawer, StatusTag, BooleanTag, AccessDenied, StatCard, AuthShell
-    hooks/    # useTableState, useEditorModal, useDetailDrawer, useApiMutation, useDebouncedValue
+    ui/       # UI-примитивы: PageHeader, DataTable, VersionedDataTable, FilterBar, FormModal,
+              # SortControls, JsonPreview, JsonDrawer, StatusTag, BooleanTag, AccessDenied,
+              # StatCard, AuthShell
+    hooks/    # useTableState, useTableQuery, useCrudMutations, useEditorModal,
+              # useDetailDrawer, useApiMutation, useDebouncedValue
   test/       # setup.ts для Vitest (jest-dom, matchMedia, ResizeObserver, cleanup)
 ```
 
@@ -81,7 +84,9 @@ src/
 - `app/styles/index.css` — только общие классы/переменные (`page-header`, `page-card`,
   `toolbar`, `pre-json`, `stat-card`), без стилей конкретных страниц.
 - `pages/<domain>/index.tsx` — один маршрут = один именованный экспорт `XxxPage`;
-  только композиция UI, локальный UI-state фильтров, вызовы API-клиентов и общих хуков.
+  только композиция UI. Вся логика (запросы, фильтры, мутации, состояние модалок/дроверов,
+  построение колонок) выносится в хук рядом: `pages/<domain>/use-<domain>.ts(x)`
+  (для табов — `use-<tab>-tab.tsx`), возвращающий модель для тонкого рендера.
   Колонки таблиц выносятся в `pages/<domain>/columns.tsx` и не содержат запросов.
   Не импортировать другие страницы.
 - `widgets/` — крупные переиспользуемые блоки каркаса (`app-layout`: меню, шапка,
@@ -116,7 +121,11 @@ src/
   константы окружения и ключи localStorage; `shared/types/` — типы без логики.
 - `shared/ui/` — презентационные компоненты без запросов (barrel-экспорт из `@/shared/ui`):
   `PageHeader`, `DataTable` (Card + Table + серверная пагинация; пропсы `error`/`onRetry`
-  выводят Alert с `getErrorMessage` и кнопкой Retry над таблицей), `FilterBar`,
+  выводят Alert с `getErrorMessage` и кнопкой Retry над таблицей), `VersionedDataTable`
+  (обёртка над `DataTable`: принимает `version: 'v1' | 'v2' | 'raw'` и query-состояние,
+  нормализует ответ через `normalizeList` и сам считает `total`/loading/retry — страницам
+  не нужно вручную распаковывать `{ data, meta }`, `{ items, pagination }` или `{ items, meta }`),
+  `FilterBar`,
   `FormModal` (Modal + Form + destroyOnHidden; при `confirmLoading` блокирует закрытие по
   Cancel/крестику/маске/Esc и дизейблит Cancel), `SortControls`, `JsonPreview`,
   `JsonDrawer` (`loading`, `error`, `onRetry`), `StatusTag`, `BooleanTag`, `AccessDenied`,
@@ -124,10 +133,14 @@ src/
 - `shared/hooks/` — общие хуки состояния/запросов (barrel из `@/shared/hooks`):
   `useTableState` (page/limit/sort/order + сброс страницы при смене сортировки и при
   изменении `limit` через `pagination.onChange`; при том же `limit` меняется только `page`),
-  `useEditorModal` (Form + open/editing/openCreate/openEdit/closeAfterSave),
-  `useDetailDrawer` (загрузка детали по id или локальная запись через `show`; Drawer
-  открывается сразу с `loading: true` и `detail: null`, race guard по request id, `error`,
-  `refresh()` перезапрашивает текущий id, закрытие инвалидирует запрос),
+  `useTableQuery` (строит `page/limit/filters/sortBy/order`, вызывает `useQuery` и
+  нормализует ответ по версии `v1`/`v2`/`raw`; опция `includeSort: false` для эндпоинтов
+  без сортировки), `useCrudMutations` (пара save/remove мутаций поверх `useApiMutation`:
+  создание/редактирование с разными сообщениями, закрытие editor после сохранения и
+  refresh/close открытого detail-drawer), `useEditorModal` (Form + open/editing/openCreate/
+  openEdit/closeAfterSave), `useDetailDrawer` (загрузка детали по id или локальная запись
+  через `show`; Drawer открывается сразу с `loading: true` и `detail: null`, race guard по
+  request id, `error`, `refresh()` перезапрашивает текущий id, закрытие инвалидирует запрос),
   `useApiMutation` (success/error через `App.useApp().message` + инвалидация query-ключей),
   `useDebouncedValue` (поиск с задержкой 300 мс).
 - Тесты лежат рядом с кодом: `*.spec.ts` / `*.spec.tsx` (см. раздел «Тесты»).
@@ -144,10 +157,13 @@ src/
 - Каждая страница начинается с `<PageHeader title subtitle extra />`.
 - Контент — в `<Card className="page-card">`, отступы `mb-16` / `mb-24`; списки —
   через `<DataTable>` (уже внутри Card + Table).
-- Таблицы: `rowKey="id"`, `loading={query.isLoading || query.isFetching}`, `error={query.error}`,
-  `onRetry={() => void query.refetch()}`, `scrollX`, серверная пагинация через
-  `useTableState()` + `<DataTable pagination={{ ...table.pagination, total }} />`,
-  кнопки действий `size="small"`.
+- Таблицы: предпочтительно `useTableQuery` + `<VersionedDataTable version query={list.query}
+table={table} columns={columns} scrollX />`; для нестандартных таблиц (вложенные/drawer)
+  использовать `DataTable`/AntD `Table` напрямую. `rowKey="id"`, `loading={query.isLoading ||
+query.isFetching}`, `error={query.error}`, `onRetry={() => void query.refetch()}`,
+  серверная пагинация через `useTableState()`, кнопки действий `size="small"`.
+  Версии форматов списков: `v1` — `{ data, meta }`, `v2` — `{ items, pagination }`,
+  `raw` — `{ items, meta }` (departments/employees/tasks).
 - Формы: `Form layout="vertical"`, модалки через `<FormModal>` (`destroyOnHidden` внутри;
   AntD 6! не `destroyOnClose`), ошибки — через `useApiMutation` (внутри
   `App.useApp().message.error(getErrorMessage(e))`). Любые ручные `<Modal>` при pending-мутации
@@ -322,8 +338,12 @@ src/
   - `shared/api/notifications-stream.spec.ts` — парсинг SSE-чанков/CRLF и multi-line data,
     URL потока, reconnect/refresh при 401, повторный 401 очищает сессию, `onOpen`,
     stop через AbortController;
+  - `shared/lib/list.spec.ts` — нормализация list-ответов `v1`/`v2`/`raw` и пустых данных;
   - `shared/hooks/useTableState.spec.ts` — пагинация (смена страницы при том же `limit`),
     сброс страницы на 1 при смене `limit` и сортировки;
+  - `shared/hooks/useTableQuery.spec.tsx` — параметры фильтров/сортировки, `includeSort: false`,
+    нормализация ответа и `total`;
+  - `shared/ui/VersionedDataTable.spec.tsx` — рендер `v2`-строк, пагинация и retry из error Alert;
   - `shared/hooks/useDebouncedValue.spec.ts` — задержка и отбрасывание устаревших значений;
   - `shared/hooks/useApiMutation.spec.tsx` — success/error сообщения, onSuccess, инвалидация;
   - `shared/hooks/useDetailDrawer.spec.tsx` — немедленное открытие с `loading`, race guard
