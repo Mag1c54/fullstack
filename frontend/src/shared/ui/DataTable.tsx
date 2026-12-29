@@ -17,6 +17,7 @@ type DataTableProps<T extends object> = {
   onRetry?: () => void
   rowKey?: TableProps<T>['rowKey']
   scrollX?: number
+  emptyText?: string
   pagination?: DataTablePagination
 }
 
@@ -28,6 +29,7 @@ export function DataTable<T extends object>({
   onRetry,
   rowKey = 'id',
   scrollX,
+  emptyText,
   pagination,
 }: DataTableProps<T>) {
   return (
@@ -54,6 +56,7 @@ export function DataTable<T extends object>({
         dataSource={dataSource}
         loading={loading}
         scroll={scrollX ? { x: scrollX } : undefined}
+        locale={emptyText ? { emptyText } : undefined}
         pagination={
           pagination
             ? {
