@@ -1,26 +1,15 @@
 ﻿import { Button, Form, Input, Typography } from 'antd'
-import { Link, useNavigate } from 'react-router-dom'
-import { authApi } from '@/shared/api/endpoints'
-import { setSession } from '@/entities/session/model'
-import { useApiMutation } from '@/shared/hooks'
+import { Link } from 'react-router-dom'
 import { AuthShell } from '@/shared/ui'
 import type { RegisterPayload } from '@/shared/types/api'
+import { useRegisterPage } from './use-register'
 
 export function RegisterPage() {
-  const navigate = useNavigate()
-
-  const mutation = useApiMutation({
-    mutationFn: authApi.register,
-    successMessage: 'Account created',
-    onSuccess: (data) => {
-      setSession({ user: data.user, accessToken: data.accessToken, refreshToken: data.refreshToken })
-      navigate('/dashboard', { replace: true })
-    },
-  })
+  const { mutation, submit } = useRegisterPage()
 
   return (
     <AuthShell title="Create account" subtitle="Register a new user via /api/v1/auth/register">
-      <Form<RegisterPayload> layout="vertical" onFinish={(v) => mutation.mutate(v)}>
+      <Form<RegisterPayload> layout="vertical" onFinish={submit}>
         <Form.Item name="name" label="Name" rules={[{ required: true, min: 2 }]}>
           <Input placeholder="Jane Doe" />
         </Form.Item>

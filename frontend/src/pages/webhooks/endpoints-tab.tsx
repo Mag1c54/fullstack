@@ -1,206 +1,44 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Switch, Tag, Typography } from 'antd'
-import type { TableProps } from 'antd'
-import { webhooksApi } from '@/shared/api/endpoints'
-import { useApiMutation, useEditorModal, useTableState } from '@/shared/hooks'
+import { Alert, Button, Form, Input, Modal, Select, Space, Switch, Typography } from 'antd'
 import { formatDate } from '@/shared/lib/utils'
-import { BooleanTag, DataTable, FilterBar, FormModal } from '@/shared/ui'
-import type {
-  CreateWebhookEndpointPayload,
-  UpdateWebhookEndpointPayload,
-  WebhookEndpoint,
-  WebhookEndpointSecret,
-  WebhookEndpointWithSecret,
-} from '@/shared/types/api'
-
-type EndpointForm = {
-  url: string
-  description?: string
-  events: string[]
-  isActive: boolean
-}
+import { FilterBar, FormModal, VersionedDataTable } from '@/shared/ui'
+import { useEndpointsTab } from './use-endpoints-tab'
 
 export function EndpointsTab() {
-  const table = useTableState('createdAt', 10)
-  const editor = useEditorModal<EndpointForm, WebhookEndpoint>()
-  const [createdSecret, setCreatedSecret] = useState<WebhookEndpointWithSecret | null>(null)
-  const [rotatedSecret, setRotatedSecret] = useState<WebhookEndpointSecret | null>(null)
-
-  const params = { page: table.page, limit: table.limit }
-  const listQuery = useQuery({
-    queryKey: ['webhooks', 'endpoints', params],
-    queryFn: () => webhooksApi.listEndpoints(params),
-  })
-
-  const eventsQuery = useQuery({
-    queryKey: ['webhooks', 'events'],
-    queryFn: webhooksApi.events,
-  })
-
-  const catalog = eventsQuery.data?.catalog ?? []
-
-  const createMutation = useApiMutation({
-    mutationFn: (payload: CreateWebhookEndpointPayload) => webhooksApi.createEndpoint(payload),
-    successMessage: 'Endpoint created — copy the secret now',
-    invalidateKeys: [['webhooks', 'endpoints']],
-    onSuccess: (data) => {
-      editor.closeAfterSave()
-      setCreatedSecret(data)
-    },
-  })
-
-  const updateMutation = useApiMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: UpdateWebhookEndpointPayload }) =>
-      webhooksApi.updateEndpoint(id, payload),
-    successMessage: 'Endpoint updated',
-    invalidateKeys: [['webhooks', 'endpoints']],
-    onSuccess: editor.closeAfterSave,
-  })
-
-  const deleteMutation = useApiMutation({
-    mutationFn: webhooksApi.removeEndpoint,
-    successMessage: 'Endpoint deleted',
-    invalidateKeys: [['webhooks', 'endpoints']],
-  })
-
-  const testMutation = useApiMutation({
-    mutationFn: webhooksApi.testEndpoint,
-    successMessage: (data) => `Test delivery queued (${data.status})`,
-    invalidateKeys: [['webhooks', 'deliveries']],
-  })
-
-  const rotateMutation = useApiMutation({
-    mutationFn: webhooksApi.rotateSecret,
-    successMessage: 'Secret rotated — copy the new secret now',
-    invalidateKeys: [['webhooks', 'endpoints']],
-    onSuccess: (data) => setRotatedSecret(data),
-  })
-
-  const columns: TableProps<WebhookEndpoint>['columns'] = [
-    {
-      title: 'URL',
-      dataIndex: 'url',
-      render: (value: string, record) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Text copyable>{value}</Typography.Text>
-          {record.description && <Typography.Text type="secondary">{record.description}</Typography.Text>}
-        </Space>
-      ),
-    },
-    {
-      title: 'Events',
-      dataIndex: 'events',
-      width: 260,
-      render: (events: string[]) => (
-        <Space size={4} wrap>
-          {events.map((event) => (
-            <Tag key={event}>{event}</Tag>
-          ))}
-        </Space>
-      ),
-    },
-    {
-      title: 'Active',
-      dataIndex: 'isActive',
-      width: 90,
-      render: (value: boolean) => <BooleanTag value={value} />,
-    },
-    {
-      title: 'Previous secret expires',
-      dataIndex: 'previousSecretExpiresAt',
-      width: 190,
-      render: (value: string | null) => (value ? formatDate(value) : '-'),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 300,
-      render: (_: unknown, record) => (
-        <Space size="small" wrap>
-          <Button
-            size="small"
-            onClick={() =>
-              editor.openEdit(record, {
-                url: record.url,
-                description: record.description ?? '',
-                events: record.events,
-                isActive: record.isActive,
-              })
-            }
-          >
-            Edit
-          </Button>
-          <Button
-            size="small"
-            loading={testMutation.isPending && testMutation.variables === record.id}
-            onClick={() => testMutation.mutate(record.id)}
-          >
-            Test
-          </Button>
-          <Popconfirm
-            title="Rotate signing secret? The old secret stays valid until the overlap window ends."
-            onConfirm={() => rotateMutation.mutate(record.id)}
-            okText="Rotate"
-            cancelText="Cancel"
-          >
-            <Button size="small" loading={rotateMutation.isPending && rotateMutation.variables === record.id}>
-              Rotate secret
-            </Button>
-          </Popconfirm>
-          <Popconfirm
-            title="Delete endpoint?"
-            onConfirm={() => deleteMutation.mutate(record.id)}
-            okText="Delete"
-            cancelText="Cancel"
-          >
-            <Button size="small" danger>
-              Delete
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ]
+  const {
+    table,
+    editor,
+    list,
+    eventsQuery,
+    catalog,
+    createdSecret,
+    rotatedSecret,
+    createMutation,
+    updateMutation,
+    columns,
+    submit,
+    openCreate,
+    closeCreatedSecret,
+    closeRotatedSecret,
+  } = useEndpointsTab()
 
   return (
     <>
       <FilterBar>
-        <Button type="primary" onClick={() => editor.openCreate({ events: [], isActive: true })}>
+        <Button type="primary" onClick={openCreate}>
           Create endpoint
         </Button>
       </FilterBar>
 
-      <DataTable
-        columns={columns}
-        dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading || listQuery.isFetching}
-        error={listQuery.error}
-        onRetry={() => void listQuery.refetch()}
-        scrollX={1300}
-        pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
-      />
+      <VersionedDataTable query={list.query} table={table} columns={columns} scrollX={1300} />
 
-      <FormModal<EndpointForm>
+      <FormModal
         open={editor.open}
         title={editor.editing ? 'Edit webhook endpoint' : 'Create webhook endpoint'}
         form={editor.form}
         onCancel={editor.close}
         confirmLoading={createMutation.isPending || updateMutation.isPending}
         width={640}
-        onFinish={(values) => {
-          const payload = {
-            url: values.url.trim(),
-            description: values.description?.trim() || undefined,
-            events: values.events,
-            isActive: values.isActive,
-          }
-          if (editor.editing) {
-            updateMutation.mutate({ id: editor.editing.id, payload })
-          } else {
-            createMutation.mutate(payload)
-          }
-        }}
+        onFinish={submit}
       >
         <Form.Item
           name="url"
@@ -229,9 +67,9 @@ export function EndpointsTab() {
       <Modal
         title="Endpoint secret"
         open={createdSecret !== null}
-        onCancel={() => setCreatedSecret(null)}
+        onCancel={closeCreatedSecret}
         footer={
-          <Button type="primary" onClick={() => setCreatedSecret(null)}>
+          <Button type="primary" onClick={closeCreatedSecret}>
             I saved the secret
           </Button>
         }
@@ -256,9 +94,9 @@ export function EndpointsTab() {
       <Modal
         title="New signing secret"
         open={rotatedSecret !== null}
-        onCancel={() => setRotatedSecret(null)}
+        onCancel={closeRotatedSecret}
         footer={
-          <Button type="primary" onClick={() => setRotatedSecret(null)}>
+          <Button type="primary" onClick={closeRotatedSecret}>
             I saved the secret
           </Button>
         }

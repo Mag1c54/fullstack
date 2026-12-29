@@ -1,117 +1,26 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Select, Space, Spin, Table, Typography } from 'antd'
-import type { TableProps } from 'antd'
-import { webhooksApi } from '@/shared/api/endpoints'
-import { useApiMutation, useTableState } from '@/shared/hooks'
 import { STATUS_COLORS, WEBHOOK_DELIVERY_STATUS_OPTIONS } from '@/shared/lib/dictionaries'
 import { formatDate, getErrorMessage } from '@/shared/lib/utils'
-import { DataTable, FilterBar, JsonPreview, StatusTag } from '@/shared/ui'
-import type { WebhookDelivery, WebhookDeliveryAttempt, WebhookDeliveryStatus } from '@/shared/types/api'
+import { FilterBar, JsonPreview, StatusTag, VersionedDataTable } from '@/shared/ui'
+import type { WebhookDeliveryAttempt } from '@/shared/types/api'
+import { useDeliveriesTab } from './use-deliveries-tab'
 
 export function DeliveriesTab() {
-  const table = useTableState('createdAt', 10)
-  const [statusFilter, setStatusFilter] = useState<WebhookDeliveryStatus>()
-  const [eventTypeFilter, setEventTypeFilter] = useState<string>()
-  const [detailId, setDetailId] = useState<string | null>(null)
-
-  const params = {
-    page: table.page,
-    limit: table.limit,
-    status: statusFilter,
-    eventType: eventTypeFilter,
-  }
-
-  const listQuery = useQuery({
-    queryKey: ['webhooks', 'deliveries', params],
-    queryFn: () => webhooksApi.listDeliveries(params),
-  })
-
-  const eventsQuery = useQuery({
-    queryKey: ['webhooks', 'events'],
-    queryFn: webhooksApi.events,
-  })
-
-  const detailQuery = useQuery({
-    queryKey: ['webhooks', 'delivery', detailId],
-    queryFn: () => webhooksApi.getDelivery(detailId ?? ''),
-    enabled: detailId !== null,
-  })
-
-  const retryMutation = useApiMutation({
-    mutationFn: webhooksApi.retryDelivery,
-    successMessage: 'Delivery re-queued',
-    invalidateKeys: [
-      ['webhooks', 'deliveries'],
-      ['webhooks', 'delivery'],
-    ],
-  })
-
-  const columns: TableProps<WebhookDelivery>['columns'] = [
-    { title: 'Event', dataIndex: 'eventType', width: 200 },
-    {
-      title: 'Endpoint',
-      dataIndex: 'endpoint',
-      width: 220,
-      render: (endpoint: WebhookDelivery['endpoint']) => endpoint?.url ?? '-',
-    },
-    {
-      title: 'Status',
-      dataIndex: 'status',
-      width: 110,
-      render: (value: string) => <StatusTag value={value} colors={STATUS_COLORS.webhook} />,
-    },
-    { title: 'Attempts', dataIndex: 'attempts', width: 90 },
-    {
-      title: 'Last code',
-      dataIndex: 'lastStatusCode',
-      width: 100,
-      render: (value: number | null) => value ?? '-',
-    },
-    {
-      title: 'Created',
-      dataIndex: 'createdAt',
-      width: 180,
-      render: (value: string) => formatDate(value),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 160,
-      render: (_: unknown, record) => (
-        <Space size="small">
-          <Button size="small" onClick={() => setDetailId(record.id)}>
-            Details
-          </Button>
-          <Button
-            size="small"
-            loading={retryMutation.isPending && retryMutation.variables === record.id}
-            onClick={() => retryMutation.mutate(record.id)}
-          >
-            Retry
-          </Button>
-        </Space>
-      ),
-    },
-  ]
-
-  const attemptColumns: TableProps<WebhookDeliveryAttempt>['columns'] = [
-    { title: '#', dataIndex: 'attemptNumber', width: 50 },
-    {
-      title: 'Status',
-      dataIndex: 'statusCode',
-      width: 80,
-      render: (value: number | null) => value ?? '-',
-    },
-    { title: 'Duration (ms)', dataIndex: 'durationMs', width: 120 },
-    { title: 'Error', dataIndex: 'error', render: (value: string | null) => value ?? '-' },
-    {
-      title: 'Created',
-      dataIndex: 'createdAt',
-      width: 170,
-      render: (value: string) => formatDate(value),
-    },
-  ]
+  const {
+    table,
+    list,
+    eventsQuery,
+    detailQuery,
+    detailId,
+    statusFilter,
+    setStatusFilter,
+    eventTypeFilter,
+    setEventTypeFilter,
+    columns,
+    attemptColumns,
+    resetFilters,
+    setDetailId,
+  } = useDeliveriesTab()
 
   const detail = detailQuery.data
 
@@ -141,26 +50,10 @@ export function DeliveriesTab() {
           }}
           style={{ width: 240 }}
         />
-        <Button
-          onClick={() => {
-            setStatusFilter(undefined)
-            setEventTypeFilter(undefined)
-            table.resetPage()
-          }}
-        >
-          Reset
-        </Button>
+        <Button onClick={resetFilters}>Reset</Button>
       </FilterBar>
 
-      <DataTable
-        columns={columns}
-        dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading || listQuery.isFetching}
-        error={listQuery.error}
-        onRetry={() => void listQuery.refetch()}
-        scrollX={1100}
-        pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
-      />
+      <VersionedDataTable query={list.query} table={table} columns={columns} scrollX={1100} />
 
       <Drawer
         title={detail ? `Delivery ${detail.id}` : 'Delivery'}

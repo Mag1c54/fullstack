@@ -1,21 +1,9 @@
-﻿import { App, Button, Card, Col, Row, Space, Tag } from 'antd'
-import { useQuery } from '@tanstack/react-query'
-import { systemApi } from '@/shared/api/endpoints'
+﻿import { Button, Card, Col, Row, Space, Tag } from 'antd'
 import { JsonPreview, PageHeader } from '@/shared/ui'
+import { useHealthPage } from './use-health'
 
 export function HealthPage() {
-  const { message } = App.useApp()
-
-  const info = useQuery({ queryKey: ['system-info'], queryFn: systemApi.info })
-  const health = useQuery({ queryKey: ['system-health'], queryFn: systemApi.health })
-  const redis = useQuery({ queryKey: ['system-health-redis'], queryFn: systemApi.healthRedis, retry: false })
-
-  const refreshAll = () => {
-    void info.refetch()
-    void health.refetch()
-    void redis.refetch()
-    message.success('Refetched')
-  }
+  const { info, health, redis, refreshAll } = useHealthPage()
 
   const renderCard = (title: string, path: string, query: typeof info) => (
     <Card

@@ -1,31 +1,7 @@
-﻿import { useState } from 'react'
-import { Button, DatePicker, Input, InputNumber, Select } from 'antd'
-import { useQuery } from '@tanstack/react-query'
+﻿import { Button, DatePicker, Input, InputNumber, Select } from 'antd'
 import type { Dayjs } from 'dayjs'
-import { auditApi } from '@/shared/api/endpoints'
-import { usePermissions } from '@/entities/session/model'
-import { useDebouncedValue, useDetailDrawer, useTableState } from '@/shared/hooks'
-import { toDateRangeParams } from '@/shared/lib/utils'
-import { AccessDenied, DataTable, FilterBar, JsonDrawer, PageHeader, SortControls } from '@/shared/ui'
-import type { AuditLog } from '@/shared/types/api'
-import { auditColumns } from './columns'
-
-const actions = [
-  'auth.registered',
-  'auth.login',
-  'user.created',
-  'user.updated',
-  'user.deactivated',
-  'user.profile_updated',
-  'product.created',
-  'product.updated',
-  'product.deactivated',
-  'order.created',
-  'order.status_changed',
-  'order.cancelled',
-  'seed.run',
-]
-const entityTypes = ['user', 'product', 'order', 'system']
+import { AccessDenied, FilterBar, JsonDrawer, PageHeader, SortControls, VersionedDataTable } from '@/shared/ui'
+import { useAuditPage } from './use-audit'
 
 const sortOptions = [
   { value: 'createdAt', label: 'Created' },
@@ -34,45 +10,26 @@ const sortOptions = [
 ]
 
 export function AuditPage() {
-  const { isAdmin } = usePermissions()
-  const table = useTableState()
-  const detailDrawer = useDetailDrawer<AuditLog>()
-
-  const [actionFilter, setActionFilter] = useState<string>()
-  const [entityFilter, setEntityFilter] = useState<string>()
-  const [actorFilter, setActorFilter] = useState<number>()
-  const [search, setSearch] = useState('')
-  const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
-  const debouncedSearch = useDebouncedValue(search)
-
-  const params = {
-    page: table.page,
-    limit: table.limit,
-    action: actionFilter,
-    entityType: entityFilter,
-    actorId: actorFilter,
-    search: debouncedSearch.trim() || undefined,
-    ...toDateRangeParams(range),
-    sortBy: table.sortBy,
-    order: table.order,
-  }
-
-  const listQuery = useQuery({
-    queryKey: ['audit', params],
-    queryFn: () => auditApi.list(params),
-    enabled: isAdmin,
-  })
-
-  const resetFilters = () => {
-    setActionFilter(undefined)
-    setEntityFilter(undefined)
-    setActorFilter(undefined)
-    setSearch('')
-    setRange(null)
-    table.resetPage()
-  }
-
-  const columns = auditColumns({ onView: detailDrawer.show })
+  const {
+    isAdmin,
+    table,
+    detailDrawer,
+    list,
+    columns,
+    actionFilter,
+    setActionFilter,
+    entityFilter,
+    setEntityFilter,
+    actorFilter,
+    setActorFilter,
+    search,
+    setSearch,
+    range,
+    setRange,
+    resetFilters,
+    actionOptions,
+    entityOptions,
+  } = useAuditPage()
 
   if (!isAdmin) {
     return (
@@ -92,7 +49,7 @@ export function AuditPage() {
           placeholder="Action"
           allowClear
           showSearch
-          options={actions.map((a) => ({ value: a, label: a }))}
+          options={actionOptions}
           value={actionFilter}
           onChange={(v) => {
             setActionFilter(v)
@@ -103,7 +60,7 @@ export function AuditPage() {
         <Select
           placeholder="Entity type"
           allowClear
-          options={entityTypes.map((e) => ({ value: e, label: e }))}
+          options={entityOptions}
           value={entityFilter}
           onChange={(v) => {
             setEntityFilter(v)
@@ -148,15 +105,7 @@ export function AuditPage() {
         <Button onClick={resetFilters}>Reset</Button>
       </FilterBar>
 
-      <DataTable
-        columns={columns}
-        dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading || listQuery.isFetching}
-        error={listQuery.error}
-        onRetry={() => void listQuery.refetch()}
-        scrollX={1100}
-        pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
-      />
+      <VersionedDataTable query={list.query} table={table} columns={columns} scrollX={1100} />
 
       <JsonDrawer
         open={detailDrawer.open}

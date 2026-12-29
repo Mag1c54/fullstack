@@ -1,15 +1,8 @@
-﻿import { useState } from 'react'
-import { Button, Input, Select } from 'antd'
-import { useQuery } from '@tanstack/react-query'
-import { employeesApi, tasksApi } from '@/shared/api/endpoints'
-import { usePermissions } from '@/entities/session/model'
-import { TaskFormModal, type TaskFormValues } from '@/features/task-form'
-import { useApiMutation, useDebouncedValue, useDetailDrawer, useEditorModal, useTableState } from '@/shared/hooks'
+﻿import { Button, Input, Select } from 'antd'
+import { TaskFormModal } from '@/features/task-form'
 import { TASK_STATUS_OPTIONS } from '@/shared/lib/dictionaries'
-import { DataTable, FilterBar, JsonDrawer, PageHeader, SortControls } from '@/shared/ui'
-import type { TaskStatus } from '@/shared/types'
-import type { Task } from '@/shared/types/api'
-import { taskColumns } from './columns'
+import { FilterBar, JsonDrawer, PageHeader, SortControls, VersionedDataTable } from '@/shared/ui'
+import { useTasksPage } from './use-tasks'
 
 const sortOptions = [
   { value: 'createdAt', label: 'Created' },
@@ -18,82 +11,26 @@ const sortOptions = [
 ]
 
 export function TasksPage() {
-  const { isAdmin, canWrite } = usePermissions()
-  const table = useTableState()
-  const editor = useEditorModal<TaskFormValues, Task>()
-  const detailDrawer = useDetailDrawer(tasksApi.get)
-
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<TaskStatus>()
-  const [employeeFilter, setEmployeeFilter] = useState<number>()
-  const debouncedSearch = useDebouncedValue(search)
-
-  const employeesQuery = useQuery({
-    queryKey: ['employees', 'options'],
-    queryFn: () => employeesApi.list({ page: 1, limit: 100 }),
-    enabled: canWrite,
-  })
-
-  const params = {
-    page: table.page,
-    limit: table.limit,
-    search: debouncedSearch.trim() || undefined,
-    status: statusFilter,
-    assignedEmployeeId: employeeFilter,
-    sortBy: table.sortBy,
-    order: table.order,
-  }
-
-  const listQuery = useQuery({
-    queryKey: ['tasks', params],
-    queryFn: () => tasksApi.list(params),
-  })
-
-  const saveMutation = useApiMutation({
-    mutationFn: (values: TaskFormValues) =>
-      editor.editing ? tasksApi.update(editor.editing.id, values) : tasksApi.create(values),
-    successMessage: editor.editing ? 'Task updated' : 'Task created',
-    invalidateKeys: [['tasks']],
-    onSuccess: (task) => {
-      editor.closeAfterSave()
-      if (detailDrawer.open && detailDrawer.detail?.id === task.id) void detailDrawer.refresh()
-    },
-  })
-
-  const removeMutation = useApiMutation({
-    mutationFn: tasksApi.remove,
-    successMessage: 'Task deleted',
-    invalidateKeys: [['tasks']],
-    onSuccess: (_data, id) => {
-      if (detailDrawer.open && detailDrawer.detail?.id === id) detailDrawer.close()
-    },
-  })
-
-  const employeeOptions = (employeesQuery.data?.items ?? []).map((e) => ({
-    value: e.id,
-    label: `${e.name} (#${e.id})`,
-  }))
-
-  const resetFilters = () => {
-    setSearch('')
-    setStatusFilter(undefined)
-    setEmployeeFilter(undefined)
-    table.resetPage()
-  }
-
-  const columns = taskColumns({
+  const {
     canWrite,
-    isAdmin,
-    onView: (id) => void detailDrawer.openDetail(id),
-    onEdit: (task) =>
-      editor.openEdit(task, {
-        title: task.title,
-        description: task.description ?? undefined,
-        status: task.status,
-        assignedEmployeeId: task.assignedEmployeeId ?? undefined,
-      }),
-    onRemove: (id) => removeMutation.mutate(id),
-  })
+    table,
+    editor,
+    detailDrawer,
+    list,
+    columns,
+    employeesQuery,
+    employeeOptions,
+    search,
+    setSearch,
+    statusFilter,
+    setStatusFilter,
+    employeeFilter,
+    setEmployeeFilter,
+    resetFilters,
+    saveMutation,
+    save,
+    openCreate,
+  } = useTasksPage()
 
   return (
     <>
@@ -102,7 +39,7 @@ export function TasksPage() {
         subtitle="CRUD; creation enqueues a BullMQ job and publishes a Redis event."
         extra={
           canWrite ? (
-            <Button type="primary" onClick={() => editor.openCreate({ status: 'todo' })}>
+            <Button type="primary" onClick={openCreate}>
               Create task
             </Button>
           ) : undefined
@@ -157,15 +94,7 @@ export function TasksPage() {
         <Button onClick={resetFilters}>Reset</Button>
       </FilterBar>
 
-      <DataTable
-        columns={columns}
-        dataSource={listQuery.data?.items ?? []}
-        loading={listQuery.isLoading || listQuery.isFetching}
-        error={listQuery.error}
-        onRetry={() => void listQuery.refetch()}
-        scrollX={1100}
-        pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
-      />
+      <VersionedDataTable version="raw" query={list.query} table={table} columns={columns} scrollX={1100} />
 
       <TaskFormModal
         open={editor.open}
@@ -174,7 +103,7 @@ export function TasksPage() {
         employeeOptions={employeeOptions}
         loading={saveMutation.isPending}
         onCancel={editor.close}
-        onSubmit={(values) => saveMutation.mutate(values)}
+        onSubmit={save}
       />
 
       <JsonDrawer

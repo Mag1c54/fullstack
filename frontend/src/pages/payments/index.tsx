@@ -1,138 +1,28 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography } from 'antd'
-import type { TableProps } from 'antd'
-import { paymentsApi } from '@/shared/api/endpoints'
-import { usePermissions } from '@/entities/session/model'
-import { useApiMutation, useTableState } from '@/shared/hooks'
 import { PAYMENT_STATUS_OPTIONS, STATUS_COLORS } from '@/shared/lib/dictionaries'
-import { createIdempotencyKey, formatDate, formatMinorMoney, getErrorMessage } from '@/shared/lib/utils'
-import { DataTable, FilterBar, JsonPreview, PageHeader, StatusTag } from '@/shared/ui'
-import type { Payment, PaymentStatus, RefundPaymentPayload } from '@/shared/types/api'
-
-type RefundForm = { amountMajor?: number; reason?: string }
+import { formatDate, formatMinorMoney, getErrorMessage } from '@/shared/lib/utils'
+import { FilterBar, JsonPreview, PageHeader, StatusTag, VersionedDataTable } from '@/shared/ui'
+import { usePaymentsPage } from './use-payments'
 
 export function PaymentsPage() {
-  const { canWrite: isStaff } = usePermissions()
-  const table = useTableState('createdAt', 10)
-  const [statusFilter, setStatusFilter] = useState<PaymentStatus>()
-  const [orderIdFilter, setOrderIdFilter] = useState<number>()
-  const [detailId, setDetailId] = useState<string | null>(null)
-  const [refundPayment, setRefundPayment] = useState<Payment | null>(null)
-  const [refundForm] = Form.useForm<RefundForm>()
-
-  const params = {
-    page: table.page,
-    limit: table.limit,
-    status: statusFilter,
-    orderId: orderIdFilter,
-  }
-
-  const listQuery = useQuery({
-    queryKey: ['payments', 'list', params],
-    queryFn: () => paymentsApi.list(params),
-  })
-
-  const detailQuery = useQuery({
-    queryKey: ['payments', 'detail', detailId],
-    queryFn: () => paymentsApi.get(detailId ?? ''),
-    enabled: detailId !== null,
-  })
-
-  const confirmMutation = useApiMutation({
-    mutationFn: paymentsApi.confirmMock,
-    successMessage: 'Payment confirmed (mock)',
-    invalidateKeys: [['payments'], ['orders'], ['notifications']],
-  })
-
-  const refundMutation = useApiMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: RefundPaymentPayload }) =>
-      paymentsApi.refund(id, payload, createIdempotencyKey()),
-    successMessage: 'Refund created',
-    invalidateKeys: [['payments']],
-    onSuccess: () => {
-      setRefundPayment(null)
-      refundForm.resetFields()
-    },
-  })
-
-  const submitRefund = (values: RefundForm) => {
-    if (!refundPayment) return
-    const payload: RefundPaymentPayload = {
-      amountMinor: values.amountMajor ? Math.round(values.amountMajor * 100) : undefined,
-      reason: values.reason?.trim() || undefined,
-    }
-    refundMutation.mutate({ id: refundPayment.id, payload })
-  }
-
-  const canRefund = (payment: Payment) =>
-    isStaff && (payment.status === 'succeeded' || payment.status === 'partially_refunded')
-
-  const canMockConfirm = (payment: Payment) =>
-    payment.provider === 'mock' && (payment.status === 'pending' || payment.status === 'waiting_for_capture')
-
-  const columns: TableProps<Payment>['columns'] = [
-    { title: 'Order', dataIndex: 'orderId', width: 90 },
-    {
-      title: 'Amount',
-      dataIndex: 'amountMinor',
-      width: 140,
-      render: (value: number, record) => formatMinorMoney(value, record.currency),
-    },
-    { title: 'Provider', dataIndex: 'provider', width: 110 },
-    {
-      title: 'Status',
-      dataIndex: 'status',
-      width: 170,
-      render: (value: string) => <StatusTag value={value} colors={STATUS_COLORS.payment} />,
-    },
-    {
-      title: 'Paid at',
-      dataIndex: 'paidAt',
-      width: 180,
-      render: (value: string | null) => (value ? formatDate(value) : '-'),
-    },
-    {
-      title: 'Created',
-      dataIndex: 'createdAt',
-      width: 180,
-      render: (value: string) => formatDate(value),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 260,
-      render: (_: unknown, record) => (
-        <Space size="small" wrap>
-          <Button size="small" onClick={() => setDetailId(record.id)}>
-            View
-          </Button>
-          {canMockConfirm(record) && (
-            <Button
-              size="small"
-              type="primary"
-              loading={confirmMutation.isPending && confirmMutation.variables === record.id}
-              onClick={() => confirmMutation.mutate(record.id)}
-            >
-              Confirm (mock)
-            </Button>
-          )}
-          {canRefund(record) && (
-            <Button
-              size="small"
-              danger
-              onClick={() => {
-                refundForm.resetFields()
-                setRefundPayment(record)
-              }}
-            >
-              Refund
-            </Button>
-          )}
-        </Space>
-      ),
-    },
-  ]
+  const {
+    table,
+    list,
+    columns,
+    statusFilter,
+    setStatusFilter,
+    orderIdFilter,
+    setOrderIdFilter,
+    resetFilters,
+    detailId,
+    setDetailId,
+    detailQuery,
+    refundPayment,
+    refundForm,
+    refundMutation,
+    submitRefund,
+    closeRefund,
+  } = usePaymentsPage()
 
   const detail = detailQuery.data
 
@@ -165,25 +55,10 @@ export function PaymentsPage() {
           }}
           style={{ width: 130 }}
         />
-        <Button
-          onClick={() => {
-            setStatusFilter(undefined)
-            setOrderIdFilter(undefined)
-            table.resetPage()
-          }}
-        >
-          Reset
-        </Button>
+        <Button onClick={resetFilters}>Reset</Button>
       </FilterBar>
 
-      <DataTable
-        columns={columns}
-        dataSource={listQuery.data?.data ?? []}
-        loading={listQuery.isLoading || listQuery.isFetching}
-        error={listQuery.error}
-        onRetry={() => void listQuery.refetch()}
-        pagination={{ ...table.pagination, total: listQuery.data?.meta.total ?? 0 }}
-      />
+      <VersionedDataTable query={list.query} table={table} columns={columns} />
 
       <Drawer
         title={detail ? `Payment ${detail.id}` : 'Payment'}
@@ -249,11 +124,7 @@ export function PaymentsPage() {
       <Modal
         title={refundPayment ? `Refund payment for order #${refundPayment.orderId}` : 'Refund payment'}
         open={refundPayment !== null}
-        onCancel={() => {
-          if (refundMutation.isPending) return
-          setRefundPayment(null)
-          refundForm.resetFields()
-        }}
+        onCancel={closeRefund}
         closable={!refundMutation.isPending}
         mask={{ closable: !refundMutation.isPending }}
         keyboard={!refundMutation.isPending}
@@ -266,7 +137,7 @@ export function PaymentsPage() {
             for a full remaining refund.
           </Typography.Paragraph>
         )}
-        <Form<RefundForm> form={refundForm} layout="vertical" onFinish={submitRefund}>
+        <Form form={refundForm} layout="vertical" onFinish={submitRefund}>
           <Form.Item name="amountMajor" label="Refund amount (RUB)">
             <InputNumber min={0.01} step={0.01} precision={2} style={{ width: '100%' }} placeholder="Full refund" />
           </Form.Item>
