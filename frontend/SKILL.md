@@ -73,7 +73,12 @@ src/
 Правила по папкам:
 
 - `app/providers/` — только провайдеры (QueryClient с retry/refetch настройками, AntD
-  theme и `App`). Не добавлять сюда бизнес-состояние.
+  theme и `App`). Не добавлять сюда бизнес-состояние. Retry-политика запросов —
+  `shouldRetryQuery` из `shared/lib/utils.ts`: повтор только для network/5xx (1 раз),
+  4xx не ретраятся. `ReactQueryDevtools` рендерится только при `import.meta.env.DEV`.
+- `app/error-boundary.tsx` — `AppErrorBoundary` (ловит ошибки рендера вне роутера,
+  fallback с Reload/Go to dashboard) и `RouteErrorElement` (корневой `errorElement`
+  роутера — ошибки страниц и упавшие lazy-chunk после деплоя).
 - `app/router/guards.tsx` — `ProtectedRoute` (редирект на `/login` без токена),
   `PublicOnlyRoute` (редирект на `/dashboard` с токеном) и `RoleRoute` (проверка роли:
   при нехватке роли рендерит страницу с `PageHeader` + `Card.page-card` + `AccessDenied`
@@ -101,8 +106,10 @@ src/
 - `entities/` — доменные модели/сторы: `entities/session/model.ts` — Zustand `persist`
   (user + токены), helpers `setSession/clearSession/getAccessToken/getRefreshToken` и
   `usePermissions()` → `{ role, isAdmin, canWrite }` (`admin`/`manager` — запись, `admin` —
-  удаление). При загрузке модуль регистрирует сессию в `shared/api/session-bridge.ts`;
-  `clear()` и смена пользователя очищают TanStack Query cache через `query-cache.ts`.
+  удаление). Токены хранятся только в persist-записи `session-storage`
+  (`SESSION_STORAGE_KEY`), без дублирования в отдельные ключи localStorage. При загрузке
+  модуль регистрирует сессию в `shared/api/session-bridge.ts`; `clear()` и смена
+  пользователя очищают TanStack Query cache через `query-cache.ts`.
 - `shared/api/http.ts` — единственный axios-клиент с интерсепторами (также экспортирует
   `refreshAccessToken` для восстановления сессии сокета); `shared/api/endpoints.ts` —
   все запросы, сгруппированные по доменам, и распаковка ответов backend. Компоненты
@@ -118,7 +125,9 @@ src/
   `shared/lib/oauth.ts` — человекочитаемые сообщения `OAUTH_ERROR_MESSAGES`/`describeOAuthError`.
 - `shared/lib/utils.ts` — чистые функции без React/состояния; `shared/lib/dictionaries.ts` —
   справочники опций/статусов/цветов и правила переходов статусов заказов; `shared/config/env.ts` —
-  константы окружения и ключи localStorage; `shared/types/` — типы без логики.
+  константы окружения, локаль/валюта форматирования (`APP_LOCALE`/`APP_CURRENCY`/
+  `DEFAULT_PAYMENT_CURRENCY`) и ключ persist-хранилища сессии (`SESSION_STORAGE_KEY`);
+  `shared/types/` — типы без логики.
 - `shared/ui/` — презентационные компоненты без запросов (barrel-экспорт из `@/shared/ui`):
   `PageHeader`, `DataTable` (Card + Table + серверная пагинация; пропсы `error`/`onRetry`
   выводят Alert с `getErrorMessage` и кнопкой Retry над таблицей), `VersionedDataTable`
@@ -320,10 +329,14 @@ query.isFetching}`, `error={query.error}`, `onRetry={() => void query.refetch()}
   (`http.defaults.adapter`/`rawHttp.defaults.adapter`), а не реальные запросы; после
   тестов очищать сессию (`clearSession()`).
 - Что уже покрыто:
-  - `shared/lib/utils.spec.ts` — `getErrorMessage`, `formatDate`, `formatMoney`,
-    `formatMinorMoney`, `createIdempotencyKey`, `toDateRangeParams`;
-  - `entities/session/model.spec.ts` — Zustand-сессия, persist, helpers, очистка токенов
+  - `shared/lib/utils.spec.ts` — `getErrorMessage`, `getHttpStatus`/`shouldRetryQuery`,
+    `formatDate`, `formatMoney`, `formatMinorMoney` (фиксированная локаль/валюта),
+    `createIdempotencyKey`, `toDateRangeParams`;
+  - `entities/session/model.spec.ts` — Zustand-сессия, persist в единой записи
+    `session-storage` без дублирующих ключей токенов, helpers, очистка токенов
     и query cache при `clear()`/смене пользователя;
+  - `app/error-boundary.spec.tsx` — `AppErrorBoundary` (fallback при ошибке рендера)
+    и `RouteErrorElement` (ошибка маршрута через роутер);
   - `shared/api/http.spec.ts` — Bearer-заголовок, 401 → refresh → retry, single-flight
     refresh для параллельных запросов (включая сброс promise после ошибки/без токена),
     очистка только своей сессии при ошибке refresh, запрет повторного retry, пропуск
