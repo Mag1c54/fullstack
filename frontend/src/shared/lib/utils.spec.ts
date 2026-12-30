@@ -1,6 +1,7 @@
 import dayjs from 'dayjs'
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatMoney, getErrorMessage, toDateRangeParams } from './utils'
+import { APP_CURRENCY, APP_LOCALE } from '@/shared/config/env'
+import { formatDate, formatMinorMoney, formatMoney, getErrorMessage, toDateRangeParams } from './utils'
 
 describe('getErrorMessage', () => {
   it('returns plain string errors as-is', () => {
@@ -26,7 +27,6 @@ describe('getErrorMessage', () => {
 
   it('falls back to response error field when message is missing', () => {
     const error = { response: { data: { error: 'Bad Request' } } }
-
     expect(getErrorMessage(error)).toBe('Bad Request')
   })
 
@@ -52,10 +52,10 @@ describe('formatDate', () => {
     expect(formatDate('not-a-date')).toBe('not-a-date')
   })
 
-  it('formats valid ISO dates with the current locale', () => {
+  it('formats valid ISO dates with the configured locale', () => {
     const value = '2026-01-15T10:30:00.000Z'
 
-    expect(formatDate(value)).toBe(new Date(value).toLocaleString())
+    expect(formatDate(value)).toBe(new Date(value).toLocaleString(APP_LOCALE))
   })
 })
 
@@ -65,13 +65,28 @@ describe('formatMoney', () => {
     expect(formatMoney(undefined)).toBe('-')
   })
 
-  it('formats numbers and numeric strings as USD', () => {
+  it('formats numbers and numeric strings with the configured currency', () => {
     expect(formatMoney(1234.5)).toBe('$1,234.50')
     expect(formatMoney('10')).toBe('$10.00')
+    expect(APP_CURRENCY).toBe('USD')
   })
 
   it('returns the original string when the value is not numeric', () => {
     expect(formatMoney('free')).toBe('free')
+  })
+})
+
+describe('formatMinorMoney', () => {
+  it('returns a dash for nullish values', () => {
+    expect(formatMinorMoney(null)).toBe('-')
+    expect(formatMinorMoney(undefined)).toBe('-')
+  })
+
+  it('formats minor units with the configured locale and given currency', () => {
+    expect(formatMinorMoney(123450, 'USD')).toBe('$1,234.50')
+    expect(formatMinorMoney(123450, 'RUB')).toBe(
+      new Intl.NumberFormat(APP_LOCALE, { style: 'currency', currency: 'RUB' }).format(1234.5),
+    )
   })
 })
 
