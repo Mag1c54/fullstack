@@ -4,13 +4,14 @@ import { App as AntApp, ConfigProvider, theme } from 'antd'
 import type { PropsWithChildren } from 'react'
 import { useState } from 'react'
 import { registerQueryClient } from '@/shared/api/query-cache'
+import { shouldRetryQuery } from '@/shared/lib/utils'
 
 export function AppProviders({ children }: PropsWithChildren) {
   const [queryClient] = useState(() => {
     const client = new QueryClient({
       defaultOptions: {
         queries: {
-          retry: 1,
+          retry: shouldRetryQuery,
           refetchOnWindowFocus: false,
           staleTime: 15_000,
         },

@@ -16,6 +16,22 @@ export function getErrorMessage(error: unknown): string {
   return 'Something went wrong'
 }
 
+export function getHttpStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const status = (error as { response?: { status?: unknown } }).response?.status
+  return typeof status === 'number' ? status : undefined
+}
+
+/**
+ * TanStack Query retry policy: retry network failures and 5xx once, never 4xx
+ * (validation errors, auth/permission failures, not found).
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 1) return false
+  const status = getHttpStatus(error)
+  return status === undefined || status >= 500
+}
+
 export function formatDate(value?: string | null): string {
   if (!value) return '-'
   const d = new Date(value)

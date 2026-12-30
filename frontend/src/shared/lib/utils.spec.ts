@@ -1,7 +1,15 @@
 import dayjs from 'dayjs'
 import { describe, expect, it } from 'vitest'
 import { APP_CURRENCY, APP_LOCALE } from '@/shared/config/env'
-import { formatDate, formatMinorMoney, formatMoney, getErrorMessage, toDateRangeParams } from './utils'
+import {
+  formatDate,
+  formatMinorMoney,
+  formatMoney,
+  getErrorMessage,
+  getHttpStatus,
+  shouldRetryQuery,
+  toDateRangeParams,
+} from './utils'
 
 describe('getErrorMessage', () => {
   it('returns plain string errors as-is', () => {
@@ -38,6 +46,29 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(null)).toBe('Something went wrong')
     expect(getErrorMessage({})).toBe('Something went wrong')
     expect(getErrorMessage(42)).toBe('Something went wrong')
+  })
+})
+
+describe('query retry policy', () => {
+  it('extracts HTTP status from axios-like errors', () => {
+    expect(getHttpStatus({ response: { status: 404 } })).toBe(404)
+    expect(getHttpStatus(new Error('Network Error'))).toBeUndefined()
+    expect(getHttpStatus(null)).toBeUndefined()
+  })
+
+  it('does not retry 4xx client errors', () => {
+    expect(shouldRetryQuery(0, { response: { status: 400 } })).toBe(false)
+    expect(shouldRetryQuery(0, { response: { status: 401 } })).toBe(false)
+    expect(shouldRetryQuery(0, { response: { status: 403 } })).toBe(false)
+    expect(shouldRetryQuery(0, { response: { status: 404 } })).toBe(false)
+  })
+
+  it('retries network errors and 5xx once', () => {
+    expect(shouldRetryQuery(0, new Error('Network Error'))).toBe(true)
+    expect(shouldRetryQuery(0, { response: { status: 500 } })).toBe(true)
+    expect(shouldRetryQuery(0, { response: { status: 503 } })).toBe(true)
+    expect(shouldRetryQuery(1, { response: { status: 500 } })).toBe(false)
+    expect(shouldRetryQuery(1, new Error('Network Error'))).toBe(false)
   })
 })
 
