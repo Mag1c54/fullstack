@@ -40,7 +40,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <AntApp>
         <QueryClientProvider client={queryClient}>
           <AppErrorBoundary>{children}</AppErrorBoundary>
-          <ReactQueryDevtools initialIsOpen={false} />
+          {import.meta.env.DEV ? <ReactQueryDevtools initialIsOpen={false} /> : null}
         </QueryClientProvider>
       </AntApp>
     </ConfigProvider>
