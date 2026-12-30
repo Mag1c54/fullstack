@@ -2,7 +2,7 @@
 import { persist } from 'zustand/middleware'
 import { clearQueryCache } from '@/shared/api/query-cache'
 import { registerSessionBridge } from '@/shared/api/session-bridge'
-import { TOKEN_KEYS } from '@/shared/config/env'
+import { SESSION_STORAGE_KEY } from '@/shared/config/env'
 import type { User } from '@/shared/types'
 
 interface SessionState {
@@ -25,20 +25,16 @@ export const useSessionStore = create<SessionState>()(
         if (previousUserId !== undefined && previousUserId !== user.id) {
           clearQueryCache()
         }
-        localStorage.setItem(TOKEN_KEYS.access, accessToken)
-        localStorage.setItem(TOKEN_KEYS.refresh, refreshToken)
         set({ user, accessToken, refreshToken })
       },
       setUser: (user) => set({ user }),
       clear: () => {
         clearQueryCache()
-        localStorage.removeItem(TOKEN_KEYS.access)
-        localStorage.removeItem(TOKEN_KEYS.refresh)
         set({ user: null, accessToken: null, refreshToken: null })
       },
     }),
     {
-      name: 'session-storage',
+      name: SESSION_STORAGE_KEY,
       partialize: (s) => ({
         user: s.user,
         accessToken: s.accessToken,

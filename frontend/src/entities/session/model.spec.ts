@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { registerQueryClient } from '@/shared/api/query-cache'
-import { TOKEN_KEYS } from '@/shared/config/env'
+import { SESSION_STORAGE_KEY } from '@/shared/config/env'
 import type { User } from '@/shared/types'
 import { clearSession, getAccessToken, getRefreshToken, setSession, useSessionStore } from './model'
 
@@ -21,21 +21,21 @@ describe('session model', () => {
     localStorage.clear()
   })
 
-  it('stores session state and mirrors tokens into localStorage', () => {
+  it('persists session state in a single storage entry without mirroring token keys', () => {
     setSession({ user, accessToken: 'access-1', refreshToken: 'refresh-1' })
 
     expect(useSessionStore.getState().user).toEqual(user)
     expect(getAccessToken()).toBe('access-1')
     expect(getRefreshToken()).toBe('refresh-1')
-    expect(localStorage.getItem(TOKEN_KEYS.access)).toBe('access-1')
-    expect(localStorage.getItem(TOKEN_KEYS.refresh)).toBe('refresh-1')
 
-    const persisted = JSON.parse(localStorage.getItem('session-storage') ?? '{}')
+    const persisted = JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')
     expect(persisted.state).toEqual({
       user,
       accessToken: 'access-1',
       refreshToken: 'refresh-1',
     })
+    expect(localStorage.getItem('accessToken')).toBeNull()
+    expect(localStorage.getItem('refreshToken')).toBeNull()
   })
 
   it('updates only the user via setUser', () => {
@@ -48,7 +48,7 @@ describe('session model', () => {
     expect(getRefreshToken()).toBe('refresh-1')
   })
 
-  it('clears state and both token keys on clearSession', () => {
+  it('clears state and persisted tokens on clearSession', () => {
     setSession({ user, accessToken: 'access-1', refreshToken: 'refresh-1' })
 
     clearSession()
@@ -56,8 +56,14 @@ describe('session model', () => {
     expect(useSessionStore.getState().user).toBeNull()
     expect(getAccessToken()).toBeNull()
     expect(getRefreshToken()).toBeNull()
-    expect(localStorage.getItem(TOKEN_KEYS.access)).toBeNull()
-    expect(localStorage.getItem(TOKEN_KEYS.refresh)).toBeNull()
+    expect(localStorage.getItem('accessToken')).toBeNull()
+    expect(localStorage.getItem('refreshToken')).toBeNull()
+    const persisted = JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')
+    expect(persisted.state).toEqual({
+      user: null,
+      accessToken: null,
+      refreshToken: null,
+    })
   })
 
   it('clears the query cache on logout and when switching users', () => {
