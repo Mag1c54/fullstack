@@ -5,6 +5,7 @@ import type { PropsWithChildren } from 'react'
 import { useState } from 'react'
 import { registerQueryClient } from '@/shared/api/query-cache'
 import { shouldRetryQuery } from '@/shared/lib/utils'
+import { AppErrorBoundary } from '../error-boundary'
 
 export function AppProviders({ children }: PropsWithChildren) {
   const [queryClient] = useState(() => {
@@ -38,7 +39,7 @@ export function AppProviders({ children }: PropsWithChildren) {
     >
       <AntApp>
         <QueryClientProvider client={queryClient}>
-          {children}
+          <AppErrorBoundary>{children}</AppErrorBoundary>
           <ReactQueryDevtools initialIsOpen={false} />
         </QueryClientProvider>
       </AntApp>

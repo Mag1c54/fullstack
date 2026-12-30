@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { Spin } from 'antd'
 import { AppLayout } from '@/widgets/app-layout'
+import { RouteErrorElement } from '../error-boundary'
 import { ProtectedRoute, PublicOnlyRoute, RoleRoute } from './guards'
 
 const LoginPage = lazy(() => import('@/pages/login').then((m) => ({ default: m.LoginPage })))
@@ -44,52 +45,57 @@ function withSuspense(element: ReactNode) {
 
 const router = createBrowserRouter([
   {
-    element: <PublicOnlyRoute />,
-    children: [
-      { path: '/login', element: withSuspense(<LoginPage />) },
-      { path: '/register', element: withSuspense(<RegisterPage />) },
-    ],
-  },
-  { path: '/oauth/callback', element: withSuspense(<OAuthCallbackPage />) },
-  {
-    element: <ProtectedRoute />,
+    errorElement: <RouteErrorElement />,
     children: [
       {
-        element: <AppLayout />,
+        element: <PublicOnlyRoute />,
         children: [
-          { path: '/', element: <Navigate to="/dashboard" replace /> },
-          { path: '/dashboard', element: withSuspense(<DashboardPage />) },
-          { path: '/products', element: withSuspense(<ProductsPage />) },
-          { path: '/orders', element: withSuspense(<OrdersPage />) },
-          { path: '/departments', element: withSuspense(<DepartmentsPage />) },
-          { path: '/tasks', element: withSuspense(<TasksPage />) },
-          { path: '/chat', element: withSuspense(<ChatPage />) },
-          { path: '/notifications', element: withSuspense(<NotificationsPage />) },
-          { path: '/payments', element: withSuspense(<PaymentsPage />) },
-          { path: '/profile', element: withSuspense(<ProfilePage />) },
-          { path: '/health', element: withSuspense(<HealthPage />) },
+          { path: '/login', element: withSuspense(<LoginPage />) },
+          { path: '/register', element: withSuspense(<RegisterPage />) },
+        ],
+      },
+      { path: '/oauth/callback', element: withSuspense(<OAuthCallbackPage />) },
+      {
+        element: <ProtectedRoute />,
+        children: [
           {
-            element: <RoleRoute roles={['admin']} />,
+            element: <AppLayout />,
             children: [
-              { path: '/users', element: withSuspense(<UsersPage />) },
-              { path: '/webhooks', element: withSuspense(<WebhooksPage />) },
-              { path: '/audit', element: withSuspense(<AuditPage />) },
-            ],
-          },
-          {
-            element: <RoleRoute roles={['admin', 'manager']} />,
-            children: [
-              { path: '/employees', element: withSuspense(<EmployeesPage />) },
-              { path: '/email-campaigns', element: withSuspense(<EmailCampaignsPage />) },
-              { path: '/sms-campaigns', element: withSuspense(<SmsCampaignsPage />) },
-              { path: '/reports', element: withSuspense(<ReportsPage />) },
+              { path: '/', element: <Navigate to="/dashboard" replace /> },
+              { path: '/dashboard', element: withSuspense(<DashboardPage />) },
+              { path: '/products', element: withSuspense(<ProductsPage />) },
+              { path: '/orders', element: withSuspense(<OrdersPage />) },
+              { path: '/departments', element: withSuspense(<DepartmentsPage />) },
+              { path: '/tasks', element: withSuspense(<TasksPage />) },
+              { path: '/chat', element: withSuspense(<ChatPage />) },
+              { path: '/notifications', element: withSuspense(<NotificationsPage />) },
+              { path: '/payments', element: withSuspense(<PaymentsPage />) },
+              { path: '/profile', element: withSuspense(<ProfilePage />) },
+              { path: '/health', element: withSuspense(<HealthPage />) },
+              {
+                element: <RoleRoute roles={['admin']} />,
+                children: [
+                  { path: '/users', element: withSuspense(<UsersPage />) },
+                  { path: '/webhooks', element: withSuspense(<WebhooksPage />) },
+                  { path: '/audit', element: withSuspense(<AuditPage />) },
+                ],
+              },
+              {
+                element: <RoleRoute roles={['admin', 'manager']} />,
+                children: [
+                  { path: '/employees', element: withSuspense(<EmployeesPage />) },
+                  { path: '/email-campaigns', element: withSuspense(<EmailCampaignsPage />) },
+                  { path: '/sms-campaigns', element: withSuspense(<SmsCampaignsPage />) },
+                  { path: '/reports', element: withSuspense(<ReportsPage />) },
+                ],
+              },
             ],
           },
         ],
       },
+      { path: '*', element: <Navigate to="/dashboard" replace /> },
     ],
   },
-  { path: '*', element: <Navigate to="/dashboard" replace /> },
 ])
 
 export function AppRouter() {
